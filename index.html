@@ -1,0 +1,1703 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ブランチ戦略 調査資料</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@600;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#E7EBEE;
+  --panel:#FBFCFD;
+  --ink:#0F1720;
+  --ink-2:#3E4C5A;
+  --muted:#7A8794;
+  --rule:#C9D2DA;
+  --rule-soft:#DCE3E9;
+
+  /* 5つの設計軸 = 情報を担う色。装飾ではない */
+  --ax1:#1F5F8B;  /* 長命ブランチ数 */
+  --ax2:#7A4E9C;  /* feature寿命 */
+  --ax3:#0E7C6B;  /* 環境対応 */
+  --ax4:#C25A1E;  /* 伝播方式 */
+  --ax5:#A32E4E;  /* ゲート */
+
+  --warn:#A8351F;
+  --ok:#0E7C6B;
+
+  --mincho:"Zen Old Mincho",serif;
+  --gothic:"Zen Kaku Gothic New",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+
+  --rail:264px;
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+body{
+  margin:0;
+  background:var(--paper);
+  background-image:
+    linear-gradient(rgba(31,95,139,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(31,95,139,.045) 1px,transparent 1px);
+  background-size:28px 28px;
+  color:var(--ink);
+  font-family:var(--gothic);
+  font-size:15px;
+  line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ── トップバー ───────────────────────── */
+.topbar{
+  position:sticky;top:0;z-index:60;
+  background:rgba(231,235,238,.93);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--rule);
+  display:flex;align-items:center;gap:18px;
+  padding:0 22px;height:56px;
+}
+.topbar .mark{
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:.16em;color:var(--ax1);
+  border:1px solid var(--ax1);border-radius:2px;
+  padding:3px 7px;white-space:nowrap;
+}
+.topbar .tt{font-family:var(--mincho);font-weight:700;font-size:15px;white-space:nowrap}
+.topbar .sp{flex:1}
+.topbar .step{
+  font-family:var(--mono);font-size:10.5px;color:var(--muted);
+  letter-spacing:.06em;white-space:nowrap;
+}
+.menu-btn{display:none;background:none;border:1px solid var(--rule);border-radius:3px;
+  font-family:var(--mono);font-size:11px;padding:5px 9px;color:var(--ink);cursor:pointer}
+
+/* ── レイアウト ───────────────────────── */
+.shell{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:0;max-width:1400px;margin:0 auto}
+
+nav.rail{
+  position:sticky;top:56px;align-self:start;
+  height:calc(100vh - 56px);overflow-y:auto;
+  padding:26px 18px 60px 22px;
+  border-right:1px solid var(--rule);
+}
+nav.rail h4{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;
+  color:var(--muted);margin:22px 0 8px;font-weight:500;
+}
+nav.rail h4:first-child{margin-top:0}
+nav.rail a{
+  display:block;text-decoration:none;color:var(--ink-2);
+  font-size:12.5px;line-height:1.5;padding:4px 8px;
+  border-left:2px solid transparent;margin-left:-2px;border-radius:0 3px 3px 0;
+}
+nav.rail a:hover{background:rgba(31,95,139,.07);color:var(--ax1)}
+nav.rail a.on{border-left-color:var(--ax1);color:var(--ax1);font-weight:700;background:rgba(31,95,139,.06)}
+nav.rail a .n{font-family:var(--mono);font-size:10px;color:var(--muted);margin-right:7px}
+nav.rail a.on .n{color:var(--ax1)}
+
+main{padding:0 clamp(20px,4vw,64px) 120px;min-width:0}
+
+/* ── ヒーロー ───────────────────────── */
+.hero{padding:64px 0 44px;border-bottom:2px solid var(--ink)}
+.eyebrow{
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.22em;
+  color:var(--ax1);margin-bottom:20px;
+}
+.hero h1{
+  font-family:var(--mincho);font-weight:900;
+  font-size:clamp(34px,5.6vw,60px);line-height:1.24;
+  margin:0 0 22px;letter-spacing:.02em;
+}
+.hero h1 em{font-style:normal;color:var(--ax1)}
+.hero .lede{font-size:16px;max-width:62ch;color:var(--ink-2);margin:0 0 30px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px}
+.hero-meta span{
+  font-family:var(--mono);font-size:11px;padding:5px 11px;
+  border:1px solid var(--rule);border-radius:2px;background:var(--panel);color:var(--ink-2);
+}
+
+/* ── セクション ───────────────────────── */
+section{padding:60px 0 8px;scroll-margin-top:72px}
+.sec-head{display:flex;align-items:baseline;gap:16px;margin-bottom:10px}
+.sec-num{
+  font-family:var(--mono);font-size:12px;font-weight:700;
+  color:var(--ax1);letter-spacing:.1em;
+}
+h2{
+  font-family:var(--mincho);font-weight:700;
+  font-size:clamp(24px,3.2vw,34px);margin:0;letter-spacing:.02em;line-height:1.3;
+}
+.sec-sub{color:var(--muted);font-size:13.5px;max-width:64ch;margin:0 0 34px;
+  padding-bottom:18px;border-bottom:1px solid var(--rule)}
+
+h3{font-family:var(--mincho);font-weight:700;font-size:20px;margin:44px 0 12px;letter-spacing:.02em}
+h4{font-size:14px;font-weight:700;margin:26px 0 8px;color:var(--ink)}
+p{margin:0 0 15px;max-width:74ch}
+a{color:var(--ax1)}
+
+code{
+  font-family:var(--mono);font-size:.87em;
+  background:rgba(31,95,139,.09);color:var(--ax1);
+  padding:1px 5px;border-radius:2px;
+}
+
+/* ── 汎用パネル ───────────────────────── */
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:22px 24px;margin:20px 0}
+
+.note{
+  border-left:3px solid var(--ax4);background:rgba(194,90,30,.055);
+  padding:16px 20px;margin:22px 0;border-radius:0 4px 4px 0;
+}
+.note .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ax4);display:block;margin-bottom:6px}
+.note p:last-child{margin-bottom:0}
+
+.key{
+  border-left:3px solid var(--ax1);background:rgba(31,95,139,.06);
+  padding:16px 20px;margin:22px 0;border-radius:0 4px 4px 0;
+}
+.key .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ax1);display:block;margin-bottom:6px}
+.key p:last-child{margin-bottom:0}
+
+/* ── 問題カード（§1） ───────────────────────── */
+.prob-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin:26px 0}
+.prob{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:20px;position:relative;overflow:hidden}
+.prob::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
+.prob .tag{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--c);display:block;margin-bottom:7px}
+.prob strong{display:block;font-size:15.5px;margin-bottom:8px;font-family:var(--mincho)}
+.prob p{font-size:13px;color:var(--ink-2);margin:0;line-height:1.75}
+
+/* ── 5軸 ───────────────────────── */
+.axes{display:grid;gap:14px;margin:26px 0 10px}
+.axis{
+  background:var(--panel);border:1px solid var(--rule);border-radius:4px;
+  display:grid;grid-template-columns:52px minmax(0,1fr);overflow:hidden;
+}
+.axis .badge{
+  background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:15px;font-weight:700;
+}
+.axis .body{padding:18px 22px}
+.axis .body strong{font-family:var(--mincho);font-size:17px;display:block;margin-bottom:4px}
+.axis .body .q{font-size:12.5px;color:var(--muted);font-family:var(--mono);margin-bottom:12px}
+.axis .body p{font-size:13.5px;color:var(--ink-2);margin:10px 0 0}
+.vals{display:flex;flex-wrap:wrap;gap:7px}
+.vals b{
+  font-family:var(--mono);font-size:11px;font-weight:500;
+  border:1px solid var(--c);color:var(--c);border-radius:2px;padding:3px 9px;
+  background:color-mix(in srgb,var(--c) 7%,transparent);
+}
+
+/* ── 戦略カード ───────────────────────── */
+.strat{
+  background:var(--panel);border:1px solid var(--rule);border-radius:5px;
+  margin:0 0 26px;overflow:hidden;scroll-margin-top:72px;
+}
+.strat > header{
+  padding:20px 26px 18px;border-bottom:1px solid var(--rule-soft);
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;
+}
+.strat > header .name{font-family:var(--mincho);font-weight:700;font-size:23px;letter-spacing:.01em}
+.strat > header .src{font-family:var(--mono);font-size:11px;color:var(--muted);flex:1;min-width:200px}
+.tier{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;
+  padding:3px 9px;border-radius:2px;white-space:nowrap;font-weight:500;
+}
+.tier.core{background:var(--ax1);color:#fff}
+.tier.ext{background:rgba(31,95,139,.13);color:var(--ax1);border:1px solid rgba(31,95,139,.3)}
+.tier.deep{background:transparent;color:var(--muted);border:1px solid var(--rule)}
+
+.strat .diagram{
+  padding:8px 20px 4px;background:
+    linear-gradient(rgba(15,23,32,.028) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(15,23,32,.028) 1px,transparent 1px);
+  background-size:22px 22px;
+  border-bottom:1px solid var(--rule-soft);
+  overflow-x:auto;
+}
+.strat .diagram svg{display:block;width:100%;min-width:520px;height:auto}
+.strat .cap{
+  font-family:var(--mono);font-size:10.5px;color:var(--muted);
+  padding:0 20px 12px;background:var(--panel);border-bottom:1px solid var(--rule-soft);
+}
+.strat .content{padding:22px 26px 26px}
+.strat .content p{font-size:13.8px}
+.strat .content ul{margin:8px 0 14px;padding-left:20px;font-size:13.5px;color:var(--ink-2)}
+.strat .content li{margin-bottom:6px}
+
+/* 軸チップ */
+.axmap{display:flex;flex-wrap:wrap;gap:8px;padding:16px 26px;background:rgba(15,23,32,.025);border-bottom:1px solid var(--rule-soft)}
+.axchip{display:flex;align-items:stretch;border:1px solid var(--rule);border-radius:3px;overflow:hidden;background:var(--panel)}
+.axchip i{
+  font-style:normal;background:var(--c);color:#fff;font-family:var(--mono);
+  font-size:10px;font-weight:700;padding:4px 7px;display:flex;align-items:center;
+}
+.axchip span{font-family:var(--mono);font-size:10.5px;padding:4px 10px;color:var(--ink-2);white-space:nowrap}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:6px}
+.two > div{min-width:0}
+.two h5{
+  font-family:var(--mono);font-size:10px;letter-spacing:.14em;margin:0 0 9px;font-weight:500;
+  padding-bottom:6px;border-bottom:1px solid var(--rule-soft);
+}
+.two .good h5{color:var(--ok)}
+.two .bad h5{color:var(--warn)}
+.two ul{margin:0;padding-left:18px}
+
+/* ── 図の凡例 ───────────────────────── */
+.legend{
+  display:flex;flex-wrap:wrap;gap:18px 26px;align-items:center;
+  background:var(--panel);border:1px solid var(--rule);border-radius:4px;
+  padding:15px 20px;margin:24px 0 30px;
+}
+.legend .li{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+
+/* ── テーブル ───────────────────────── */
+.tw{overflow-x:auto;margin:22px 0;border:1px solid var(--rule);border-radius:4px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:12.8px;min-width:640px}
+th,td{padding:10px 13px;text-align:left;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+thead th{
+  background:var(--ink);color:#EAF0F5;font-family:var(--mono);
+  font-size:10px;letter-spacing:.1em;font-weight:500;white-space:nowrap;
+  position:sticky;top:0;
+}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(31,95,139,.045)}
+td.nm{font-weight:700;white-space:nowrap}
+td.mono,th.mono{font-family:var(--mono);font-size:11.5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+
+/* 難易度バー */
+.bar{display:inline-flex;gap:3px;vertical-align:middle}
+.bar i{width:13px;height:8px;border-radius:1px;background:var(--rule);display:block}
+.bar i.f{background:var(--c,var(--ax1))}
+
+/* ── フィルタ（比較） ───────────────────────── */
+.filter{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:18px 22px;margin:8px 0 24px}
+.filter .fh{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--muted);margin-bottom:12px}
+.filter .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.filter .row > .rl{font-family:var(--mono);font-size:10.5px;color:var(--c);width:120px;flex-shrink:0}
+.fbtn{
+  font-family:var(--mono);font-size:11px;padding:4px 11px;cursor:pointer;
+  border:1px solid var(--rule);background:transparent;color:var(--ink-2);border-radius:2px;
+}
+.fbtn:hover{border-color:var(--c);color:var(--c)}
+.fbtn.on{background:var(--c);border-color:var(--c);color:#fff}
+.fclear{font-family:var(--mono);font-size:11px;background:none;border:none;color:var(--muted);cursor:pointer;text-decoration:underline;padding:0}
+tr.hide{display:none}
+.fcount{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:6px}
+
+/* ── チェックリスト ───────────────────────── */
+.ck{background:var(--panel);border:1px solid var(--rule);border-radius:4px;margin:16px 0;overflow:hidden}
+.ck > .h{
+  padding:14px 20px;border-bottom:1px solid var(--rule-soft);
+  display:flex;align-items:center;gap:12px;
+}
+.ck > .h b{font-family:var(--mincho);font-size:16px;flex:1}
+.ck > .h .cnt{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.ck ul{list-style:none;margin:0;padding:8px 12px 14px}
+.ck li{padding:0}
+.ck label{
+  display:flex;gap:11px;align-items:flex-start;padding:7px 9px;
+  font-size:13.4px;cursor:pointer;border-radius:3px;line-height:1.6;color:var(--ink-2);
+}
+.ck label:hover{background:rgba(31,95,139,.05)}
+.ck input{margin:5px 0 0;accent-color:var(--ax1);width:15px;height:15px;flex-shrink:0;cursor:pointer}
+.ck input:checked + span{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--rule)}
+
+/* ── アンチパターン ───────────────────────── */
+.ap{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:24px 0}
+.apc{background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--warn);border-radius:0 4px 4px 0;padding:16px 18px}
+.apc strong{display:block;font-size:14px;margin-bottom:7px}
+.apc .r{font-size:12.5px;color:var(--ink-2);margin:0 0 9px;line-height:1.7}
+.apc .fix{font-size:12.5px;color:var(--ok);margin:0;padding-top:9px;border-top:1px dashed var(--rule);line-height:1.7}
+.apc .fix::before{content:"→ ";font-family:var(--mono)}
+
+/* ── 参考文献 ───────────────────────── */
+.refs{display:grid;gap:9px;margin:18px 0 30px}
+.ref{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;
+  background:var(--panel);border:1px solid var(--rule);border-radius:3px;padding:11px 16px;
+  text-decoration:none;color:var(--ink);
+}
+.ref:hover{border-color:var(--ax1);background:rgba(31,95,139,.05)}
+.ref .t{font-size:13.4px;font-weight:500;line-height:1.5}
+.ref .a{font-family:var(--mono);font-size:10.5px;color:var(--muted);display:block;margin-top:2px}
+.ref .go{font-family:var(--mono);font-size:11px;color:var(--ax1);white-space:nowrap}
+
+/* ── 引き継ぎ ───────────────────────── */
+.hand{border:2px solid var(--ink);border-radius:5px;padding:28px 30px;margin:26px 0;background:var(--panel)}
+.hand > .t{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted);margin-bottom:14px}
+
+footer{
+  border-top:1px solid var(--rule);margin-top:70px;padding:26px 0 0;
+  font-family:var(--mono);font-size:11px;color:var(--muted);
+}
+
+/* ── 図のアニメーション ───────────────────────── */
+html.js .diagram svg .draw{stroke-dasharray:var(--len,900);stroke-dashoffset:var(--len,900);}
+html.js .diagram.seen svg .draw{animation:draw .85s cubic-bezier(.4,0,.2,1) forwards}
+html.js .diagram svg .pop{opacity:0}
+html.js .diagram.seen svg .pop{animation:pop .3s ease forwards;animation-delay:.5s}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pop{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .diagram svg .draw{stroke-dashoffset:0!important;animation:none!important}
+  .diagram svg .pop{opacity:1!important;animation:none!important}
+}
+
+/* ── 印刷（図が消えないよう必ずアニメ後の状態にする） ─────── */
+@media print{
+  .topbar,nav.rail,.menu-btn,.filter{display:none!important}
+  .shell{display:block;max-width:none}
+  main{padding:0}
+  body{background:#fff;background-image:none;font-size:11pt}
+  .diagram svg .draw{stroke-dashoffset:0!important;animation:none!important}
+  .diagram svg .pop{opacity:1!important;animation:none!important}
+  .strat,.panel,.ck,.tw,.hand,.note,.key,.prob,.apc{break-inside:avoid;page-break-inside:avoid}
+  section{padding:24px 0 0}
+  .strat .diagram{overflow:visible}
+  table{min-width:0}
+}
+
+:focus-visible{outline:2px solid var(--ax1);outline-offset:2px}
+
+@media(max-width:1000px){
+  .shell{grid-template-columns:1fr}
+  nav.rail{
+    display:none;position:fixed;top:56px;left:0;right:0;bottom:0;z-index:55;
+    background:var(--paper);height:auto;border-right:none;border-bottom:1px solid var(--rule);
+  }
+  nav.rail.open{display:block}
+  .menu-btn{display:block}
+  .two{grid-template-columns:1fr;gap:16px}
+  .topbar .tt{display:none}
+}
+@media(max-width:560px){
+  .axis{grid-template-columns:38px 1fr}
+  .filter .row > .rl{width:100%}
+  .hero{padding:40px 0 32px}
+}
+</style>
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+
+<div class="topbar">
+  <button class="menu-btn" id="mb">目次</button>
+  <span class="mark">GIT / BRANCHING</span>
+  <span class="tt">ブランチ戦略 調査資料</span>
+  <span class="sp"></span>
+  <span class="step">STEP 1 / 3 — 調査</span>
+</div>
+
+<div class="shell">
+
+<nav class="rail" id="rail">
+  <h4>基礎</h4>
+  <a href="#s1"><span class="n">01</span>解いている問題</a>
+  <a href="#s2"><span class="n">02</span>5つの設計軸</a>
+  <h4>戦略カタログ</h4>
+  <a href="#gitflow"><span class="n">3.1</span>GitFlow</a>
+  <a href="#githubflow"><span class="n">3.2</span>GitHub Flow</a>
+  <a href="#gitlabflow"><span class="n">3.3</span>GitLab Flow</a>
+  <a href="#tbd"><span class="n">3.4</span>Trunk Based Development</a>
+  <a href="#oneflow"><span class="n">3.5</span>OneFlow</a>
+  <a href="#releaseflow"><span class="n">3.6</span>Release Flow</a>
+  <a href="#cactus"><span class="n">3.7</span>Cactus Model</a>
+  <a href="#threeflow"><span class="n">3.8</span>Three-Flow</a>
+  <a href="#gitworkflows"><span class="n">3.9</span>gitworkflows(7)</a>
+  <a href="#others"><span class="n">3.10</span>Forking / Ship-Show-Ask / Stacked PR</a>
+  <h4>比較と実装</h4>
+  <a href="#s4"><span class="n">04</span>比較表</a>
+  <a href="#s5"><span class="n">05</span>周辺技術</a>
+  <a href="#s6"><span class="n">06</span>マルチリポの論点</a>
+  <h4>次のステップ</h4>
+  <a href="#s7"><span class="n">07</span>現状把握チェックリスト</a>
+  <a href="#s8"><span class="n">08</span>アンチパターン</a>
+  <a href="#s9"><span class="n">09</span>参考文献</a>
+  <a href="#s10"><span class="n">10</span>引き継ぎメモ</a>
+</nav>
+
+<main>
+
+<div class="hero">
+  <div class="eyebrow">STEP 1 — 世の中のブランチルールを調査しまとめる</div>
+  <h1>ブランチ戦略は<br><em>5つの設計変数</em>の<br>組み合わせでできている</h1>
+  <p class="lede">
+    戦略名を12個覚えることに意味はない。既存の戦略はすべて同じ5つの設計変数の組み合わせとして記述でき、
+    その変数を自分たちの制約に合わせて埋めることが「戦略を策定する」ということ。
+    この資料はそのための地図として作った。
+  </p>
+  <div class="hero-meta">
+    <span>12 戦略</span>
+    <span>統一記法のブランチ図</span>
+    <span>BE / FE 分離リポジトリ前提</span>
+    <span>次: STEP 2 現状把握</span>
+  </div>
+</div>
+
+<!-- ═══ §1 ═══ -->
+<section id="s1">
+  <div class="sec-head"><span class="sec-num">01</span><h2>ブランチ戦略は何を解く道具なのか</h2></div>
+  <p class="sec-sub">戦略名を並べる前にここを共有しておかないと、「なんとなくGitHub Flowっぽくしました」という結論になる。ブランチ戦略が扱う問題は突き詰めると4つ。</p>
+
+  <div class="prob-grid">
+    <div class="prob" style="--c:var(--ax1)">
+      <span class="tag">PROBLEM A</span>
+      <strong>統合の遅延</strong>
+      <p>分岐している時間に比例してコンフリクトが増える。厄介なのは<b>意味的な衝突</b>——テキスト上は競合しないのに壊れるやつ。Continuous Integration の原義（CIサーバを回すことではなく、継続的に統合し続けること）が扱う領域。</p>
+    </div>
+    <div class="prob" style="--c:var(--ax2)">
+      <span class="tag">PROBLEM B</span>
+      <strong>リリース単位の表現</strong>
+      <p>「今、本番に何が入っているか」をどう表現するか。選択肢は3つしかない——ブランチで表現するか、タグで表現するか、フィーチャーフラグで表現するか。</p>
+    </div>
+    <div class="prob" style="--c:var(--ax4)">
+      <span class="tag">PROBLEM C</span>
+      <strong>修正の伝播</strong>
+      <p>本番のバグをどこに当て、どこへ運ぶか。<b>マージバック型</b>（GitFlow）と<b>Upstream First 型</b>（GitLab Flow / Release Flow）に大別される。後者は「main への戻し忘れによるバグ再発」を構造的に防ぐ。</p>
+    </div>
+    <div class="prob" style="--c:var(--ax5)">
+      <span class="tag">PROBLEM D</span>
+      <strong>品質のゲート</strong>
+      <p>どこで「入れてよい」を判断するか。PR必須か、レビューは何人か、CI緑は必須か。ブランチの形とは独立した軸だが、実運用では必ずセットで決める必要がある。</p>
+    </div>
+  </div>
+
+  <div class="key">
+    <span class="lbl">KEY PRINCIPLE — UPSTREAM FIRST</span>
+    <p>バグ修正は<b>必ず main に先に入れ</b>、そこからリリースブランチへ cherry-pick する。「リリースブランチに直接当てて main への反映を忘れる → 次のリリースでバグが再発する」という最頻出事故を、運用の注意力ではなく構造で防ぐ。GitLab Flow が明文化し、Release Flow・Cactus が継承している（gitworkflows(7) は逆に「修正はそれを必要とする最も古い＝最も安定したブランチに先に入れる」方針で、対照的な系統）。<b>ブランチの形より、この原則のほうが応用が効く。</b></p>
+  </div>
+</section>
+
+<!-- ═══ §2 ═══ -->
+<section id="s2">
+  <div class="sec-head"><span class="sec-num">02</span><h2>5つの設計軸</h2></div>
+  <p class="sec-sub">既存戦略はすべてこの5軸の組み合わせとして記述できる。以降、この5色は資料全体で一貫して同じ軸を指す。ステップ3ではこの5つを埋めれば設計完了、という作りにしてある。</p>
+
+  <div class="axes">
+    <div class="axis" style="--c:var(--ax1)">
+      <div class="badge">1</div>
+      <div class="body">
+        <strong>長命ブランチの本数</strong>
+        <div class="q">ずっと存在し続けるブランチはいくつか？</div>
+        <div class="vals"><b>1本</b><b>2本</b><b>3本以上</b></div>
+        <p>増えるほど「どのブランチが今どの状態か」の認知コストと伝播漏れのリスクが増える。減らせるなら減らすのが基本方針。</p>
+      </div>
+    </div>
+    <div class="axis" style="--c:var(--ax2)">
+      <div class="badge">2</div>
+      <div class="body">
+        <strong>フィーチャーブランチの寿命</strong>
+        <div class="q">切ってからマージするまで何日か？</div>
+        <div class="vals"><b>極短 〜2日</b><b>短 〜1週</b><b>中〜長 数週</b></div>
+        <p>短命化には「タスクを小さく割る技術」と「未完成コードを本番に出しても平気にする技術」が要る。<b>戦略の選択は、実はチームのタスク分割能力の選択でもある。</b></p>
+      </div>
+    </div>
+    <div class="axis" style="--c:var(--ax3)">
+      <div class="badge">3</div>
+      <div class="body">
+        <strong>環境とブランチの対応</strong>
+        <div class="q">staging ブランチ・production ブランチを持つか？</div>
+        <div class="vals"><b>対応させる</b><b>対応させない</b></div>
+        <p>直感的で説明しやすい反面、<b>環境ブランチの drift（乖離）</b>が典型的な破綻パターン。「本番だけ古い」「staging に直接入った変更が戻せない」。</p>
+      </div>
+    </div>
+    <div class="axis" style="--c:var(--ax4)">
+      <div class="badge">4</div>
+      <div class="body">
+        <strong>伝播の方向と手段</strong>
+        <div class="q">修正はどう他ブランチへ運ぶか？</div>
+        <div class="vals"><b>双方向マージ</b><b>一方向マージ</b><b>cherry-pick</b></div>
+        <p>双方向は分かりやすいが履歴が読みにくい。cherry-pick は履歴が線形に保てるが、同じ変更が別ハッシュで複数箇所に存在する。</p>
+      </div>
+    </div>
+    <div class="axis" style="--c:var(--ax5)">
+      <div class="badge">5</div>
+      <div class="body">
+        <strong>統合のゲート</strong>
+        <div class="q">main に入れる条件は何か？</div>
+        <div class="vals"><b>PR + レビュー必須</b><b>Ship/Show/Ask</b><b>直push可</b></div>
+        <p>ブランチの形とは独立して決められる唯一の軸。だからどの戦略とも組み合わせられる。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ §3 ═══ -->
+<section id="s3">
+  <div class="sec-head"><span class="sec-num">03</span><h2>戦略カタログ</h2></div>
+  <p class="sec-sub">全戦略を同じ記法のブランチ図で描いてある。図の読み方が全部同じなので、形の違いがそのまま思想の違いとして見比べられる。</p>
+
+  <div class="legend">
+    <div class="li"><svg width="40" height="12"><line x1="2" y1="6" x2="38" y2="6" stroke="#0F1720" stroke-width="3.5"/></svg>長命ブランチ</div>
+    <div class="li"><svg width="40" height="12"><line x1="2" y1="6" x2="38" y2="6" stroke="#7A8794" stroke-width="1.6"/></svg>一時ブランチ</div>
+    <div class="li"><svg width="40" height="12"><line x1="2" y1="6" x2="30" y2="6" stroke="#C25A1E" stroke-width="1.6" stroke-dasharray="4 3"/><path d="M30 6 l-5 -3 v6 z" fill="#C25A1E"/></svg>cherry-pick</div>
+    <div class="li"><svg width="20" height="14"><circle cx="10" cy="7" r="4.5" fill="#0F1720"/></svg>コミット</div>
+    <div class="li"><svg width="20" height="14"><rect x="4" y="3" width="12" height="8" rx="1" fill="none" stroke="#1F5F8B" stroke-width="1.6"/></svg>タグ / リリース</div>
+    <div class="li"><span style="color:var(--ax1);font-weight:700">▶</span> 時間は左→右</div>
+  </div>
+
+  <!-- ── GitFlow ── -->
+  <article class="strat" id="gitflow">
+    <header>
+      <span class="name">GitFlow</span>
+      <span class="src">Vincent Driessen / 2010 / nvie.com</span>
+      <span class="tier core">定番</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 208" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end">
+          <text x="72" y="30">main</text><text x="72" y="72">hotfix</text>
+          <text x="72" y="112">release</text><text x="72" y="152">develop</text><text x="72" y="192">feature</text>
+        </g>
+        <line class="draw" style="--len:580" x1="84" y1="26" x2="640" y2="26" stroke="#0F1720" stroke-width="3.5"/>
+        <line class="draw" style="--len:580" x1="84" y1="148" x2="640" y2="148" stroke="#0F1720" stroke-width="3.5"/>
+        <!-- feature 1 -->
+        <path class="draw" style="--len:200" d="M150 148 C170 148 175 188 200 188 L250 188 C275 188 280 148 300 148" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:200" d="M370 148 C390 148 395 188 420 188 L455 188 C480 188 485 148 505 148" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <!-- release -->
+        <path class="draw" style="--len:260" d="M300 148 C320 148 325 108 350 108 L400 108" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <path class="draw" style="--len:120" d="M400 108 C425 108 430 26 450 26" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <path class="draw" style="--len:120" d="M400 108 C425 108 430 148 450 148" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <!-- hotfix -->
+        <path class="draw" style="--len:200" d="M520 26 C540 26 542 68 560 68 L580 68" fill="none" stroke="#A32E4E" stroke-width="1.8"/>
+        <path class="draw" style="--len:120" d="M580 68 C600 68 605 26 620 26" fill="none" stroke="#A32E4E" stroke-width="1.8"/>
+        <path class="draw" style="--len:180" d="M580 68 C605 68 608 148 625 148" fill="none" stroke="#A32E4E" stroke-width="1.8"/>
+        <g class="pop">
+          <g fill="#0F1720">
+            <circle cx="100" cy="26" r="5"/><circle cx="450" cy="26" r="5"/><circle cx="620" cy="26" r="5"/>
+            <circle cx="110" cy="148" r="5"/><circle cx="230" cy="148" r="5"/><circle cx="300" cy="148" r="5"/><circle cx="340" cy="148" r="5"/><circle cx="540" cy="148" r="5"/>
+          </g>
+          <g fill="#7A8794"><circle cx="225" cy="188" r="4"/><circle cx="437" cy="188" r="4"/></g>
+          <g fill="#1F5F8B"><circle cx="365" cy="108" r="4.5"/><circle cx="400" cy="108" r="4.5"/></g>
+          <circle cx="580" cy="68" r="4.5" fill="#A32E4E"/>
+          <g fill="none" stroke="#1F5F8B" stroke-width="1.6">
+            <rect x="94" y="8" width="34" height="12" rx="1"/><rect x="444" y="8" width="34" height="12" rx="1"/><rect x="614" y="8" width="38" height="12" rx="1"/>
+          </g>
+          <g font-size="8.5" fill="#1F5F8B" text-anchor="middle">
+            <text x="111" y="17.5">v1.0</text><text x="461" y="17.5">v1.1</text><text x="633" y="17.5">v1.1.1</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">永続2本（main / develop）＋ 一時3種。release と hotfix は main と develop の<b>両方</b>にマージバックする（下向きの戻り線が develop へのマージバック。点線は資料全体で cherry-pick のみを表す）</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 2本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>中〜長命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>環境対応なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>双方向マージ</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>規定なし</span></span>
+    </div>
+    <div class="content">
+      <p>ブランチ戦略といえばこれ、という知名度。<code>nvie/gitflow</code> という CLI ツールも存在する（現在はメンテ停滞、<code>gitflow-avh</code> fork が実質後継）。</p>
+      <div class="two">
+        <div class="good"><h5>向く場面</h5><ul>
+          <li>複数バージョンの並行保守（v1系とv2系を同時サポート）</li>
+          <li>リリースが「イベント」であるパッケージソフト・オンプレ製品</li>
+          <li>審査待ちのあるモバイルアプリ</li>
+          <li>QA フェーズが明確に分かれている組織</li>
+        </ul></div>
+        <div class="bad"><h5>弱点</h5><ul>
+          <li>ブランチ種別が5つ。新規参画者の学習コストが高い</li>
+          <li><code>develop</code> と <code>main</code> の乖離が常態化する</li>
+          <li>マージバック漏れによるリグレッション</li>
+          <li>継続的デリバリと構造的に相性が悪い</li>
+        </ul></div>
+      </div>
+      <div class="note">
+        <span class="lbl">著者本人による注記 — 資料に載せるなら必ずここを引用する</span>
+        <p>原典の記事には後年（2020年3月）、著者自身によるリフレクションが冒頭に追加されている。要旨は「これは10年前、Webアプリの継続的デリバリがまだ一般的でなかった時代に書いたものだ。明示的にバージョン管理されたソフトウェアには今も有効だが、<b>継続的にデリバリするWebアプリにこのモデルを適用するな</b>」というもの。</p>
+        <p>「GitFlow は古い／悪い」という言い方は反発を招くが、「著者本人が適用範囲を限定している」という事実提示なら議論が建設的になる。</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── GitHub Flow ── -->
+  <article class="strat" id="githubflow">
+    <header>
+      <span class="name">GitHub Flow</span>
+      <span class="src">Scott Chacon / 2011</span>
+      <span class="tier core">定番</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 118" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="46">main</text><text x="72" y="98">feature</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="42" x2="640" y2="42" stroke="#0F1720" stroke-width="3.5"/>
+        <path class="draw" style="--len:170" d="M130 42 C148 42 152 94 172 94 L206 94 C226 94 230 42 248 42" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:170" d="M280 42 C298 42 302 94 322 94 L356 94 C376 94 380 42 398 42" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:170" d="M430 42 C448 42 452 94 472 94 L506 94 C526 94 530 42 548 42" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="100" cy="42" r="5"/><circle cx="248" cy="42" r="5"/><circle cx="398" cy="42" r="5"/><circle cx="548" cy="42" r="5"/><circle cx="620" cy="42" r="5"/></g>
+          <g fill="#7A8794"><circle cx="189" cy="94" r="4"/><circle cx="339" cy="94" r="4"/><circle cx="489" cy="94" r="4"/></g>
+          <g font-size="8.5" fill="#0E7C6B" text-anchor="middle">
+            <text x="248" y="26">deploy</text><text x="398" y="26">deploy</text><text x="548" y="26">deploy</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">main は常にデプロイ可能。短命ブランチ → PR → マージ → 即デプロイ。ルールは6つだけ</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>短命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>環境対応なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>一方向マージ</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>PR + レビュー必須</span></span>
+    </div>
+    <div class="content">
+      <p>ルールは6つ——① main にあるものは常にデプロイ可能 ② 作業は説明的な名前のブランチで ③ こまめに push ④ フィードバックが欲しいタイミングで PR ⑤ 承認後にマージ ⑥ マージしたら即デプロイ。</p>
+      <div class="note">
+        <span class="lbl">あまり知られていない点 — デプロイとマージの順序</span>
+        <p>2011年の原典（Scott Chacon）は上の⑤⑥のとおり<b>「マージしてから即デプロイ」</b>。ところが後年の GitHub 公式ガイド「Understanding GitHub Flow」では<b>「PR のブランチを本番に先にデプロイし、問題がなければ main にマージする」</b>と順序が逆になっている（壊れたら main をデプロイし直せば戻る、という発想。Microsoft の Release Flow の記事もこの版を引用したうえで「1日200件超の PR ではスケールしない」と批判している）。<b>同じ「GitHub Flow」の名前で2つの順序が流通している</b>ので、資料に書くときはどちらの版を指しているか明示する必要がある。「デプロイとマージの順序」という設計変数の存在に気づかせてくれる。</p>
+      </div>
+      <div class="two">
+        <div class="good"><h5>向く場面</h5><ul>
+          <li>Webアプリ / SaaS で本番が常に1バージョン</li>
+          <li>CI/CD が整備済み</li>
+          <li>リリース頻度が高い（1日複数回〜週次）</li>
+          <li>ルールが少なく、経験の浅いメンバーが多くても導入しやすい</li>
+        </ul></div>
+        <div class="bad"><h5>弱点</h5><ul>
+          <li>複数バージョンの並行保守ができない</li>
+          <li>「リリース前にまとめて検証する」フェーズを表現できない</li>
+          <li>ステージング検証には別の仕組みが必要</li>
+          <li>CI の信頼性が前提条件。main が壊れると全員止まる</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── GitLab Flow ── -->
+  <article class="strat" id="gitlabflow">
+    <header>
+      <span class="name">GitLab Flow</span>
+      <span class="src">GitLab / 2014頃 / 変種が複数ある</span>
+      <span class="tier core">定番</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 250" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <text x="84" y="16" font-size="10" fill="#0E7C6B" font-weight="700">変種A — 環境ブランチ型</text>
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="46">main</text><text x="72" y="82">staging</text><text x="72" y="118">production</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="42" x2="640" y2="42" stroke="#0F1720" stroke-width="3.5"/>
+        <line class="draw" style="--len:420" x1="220" y1="78" x2="640" y2="78" stroke="#0F1720" stroke-width="3"/>
+        <line class="draw" style="--len:300" x1="340" y1="114" x2="640" y2="114" stroke="#0F1720" stroke-width="3"/>
+        <path class="draw" style="--len:70" d="M200 42 C218 42 220 78 236 78" fill="none" stroke="#0E7C6B" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M320 78 C338 78 340 114 356 114" fill="none" stroke="#0E7C6B" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M440 42 C458 42 460 78 476 78" fill="none" stroke="#0E7C6B" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M540 78 C558 78 560 114 576 114" fill="none" stroke="#0E7C6B" stroke-width="1.8"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="110" cy="42" r="5"/><circle cx="200" cy="42" r="5"/><circle cx="330" cy="42" r="5"/><circle cx="440" cy="42" r="5"/><circle cx="600" cy="42" r="5"/>
+          <circle cx="236" cy="78" r="4.5"/><circle cx="320" cy="78" r="4.5"/><circle cx="476" cy="78" r="4.5"/><circle cx="540" cy="78" r="4.5"/>
+          <circle cx="356" cy="114" r="4.5"/><circle cx="576" cy="114" r="4.5"/></g>
+        </g>
+
+        <line x1="84" y1="146" x2="640" y2="146" stroke="#C9D2DA" stroke-width="1" stroke-dasharray="4 4"/>
+        <text x="84" y="176" font-size="10" fill="#C25A1E" font-weight="700">変種B — リリースブランチ型（Upstream First）</text>
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="206">main</text><text x="72" y="240">release/*</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="202" x2="640" y2="202" stroke="#0F1720" stroke-width="3.5"/>
+        <path class="draw" style="--len:70" d="M240 202 C258 202 260 236 276 236" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <line class="draw" style="--len:180" x1="276" y1="236" x2="440" y2="236" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:70" d="M470 202 C488 202 490 236 506 236" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <line class="draw" style="--len:120" x1="506" y1="236" x2="628" y2="236" stroke="#7A8794" stroke-width="1.6"/>
+        <g class="pop">
+          <path d="M380 206 C390 216 392 226 396 232" fill="none" stroke="#C25A1E" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <path d="M396 233 l-1.5 -6.2 l5.5 3 z" fill="#C25A1E"/>
+          <text x="404" y="222" font-size="8.5" fill="#C25A1E">cherry-pick</text>
+          <g fill="#0F1720"><circle cx="110" cy="202" r="5"/><circle cx="240" cy="202" r="5"/><circle cx="380" cy="202" r="5"/><circle cx="470" cy="202" r="5"/><circle cx="600" cy="202" r="5"/></g>
+          <g fill="#7A8794"><circle cx="300" cy="236" r="4"/><circle cx="398" cy="236" r="4"/><circle cx="530" cy="236" r="4"/></g>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">変種A: ブランチ＝環境。マージは下流方向のみ／変種B: 修正は必ず main に先に入れ、release へ cherry-pick で落とす</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>A: 3本以上 / B: 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>短〜中命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>A: 対応あり / B: なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>A: 一方向マージ / B: cherry-pick</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>MR 必須</span></span>
+    </div>
+    <div class="content">
+      <p>GitHub Flow の「シンプルすぎて実運用に足りない部分」を埋める拡張。<b>単一のモデルではなく複数の変種がある</b>点に注意——ここを混同している解説記事が非常に多い（原典では production branch / environment branches / release branches の3つとして説明されるが、前2つは「ブランチ＝環境」という同じ発想なので、この資料では環境ブランチ型としてまとめた）。</p>
+      <div class="two">
+        <div class="good"><h5>変種A — 環境ブランチ型が向く場面</h5><ul>
+          <li>デプロイタイミングを人間が制御したい</li>
+          <li>環境ごとの状態を可視化したい</li>
+          <li>「デプロイ＝そのブランチにマージすること」という直感的な運用</li>
+        </ul></div>
+        <div class="bad"><h5>変種A の弱点 — drift</h5><ul>
+          <li>cherry-pick で下流に直接入れた変更が上流に戻らない</li>
+          <li>「production ブランチにしかないコード」が生まれる</li>
+          <li><b>マルチリポでは特に破綻しやすい</b>（§6参照）</li>
+        </ul></div>
+      </div>
+      <div class="key">
+        <span class="lbl">この戦略の最大の貢献</span>
+        <p>ブランチ構成そのものより、<b>「Upstream First」という原則を明文化したこと</b>にある。この原則は Release Flow / Cactus など後発の多くが継承している。</p>
+      </div>
+      <p style="font-size:13px;color:var(--muted)"><b>補足 — GitLab 公式の現在の立場（2026-08-13 確認）：</b>GitLab は現在、公式ドキュメント上で「GitLab Flow」という名称を使っていない。かつての <code>docs.gitlab.com/topics/gitlab_flow/</code> は削除されており（存在しないパスと同じ挙動でサインイン画面へリダイレクトされる）、現行の該当ページは <b>Branching strategies</b>（<code>docs.gitlab.com/user/project/repository/branches/strategies/</code>）。そこでは冒頭で「多くのチームにとっては最も単純な方法が有効かつ効果的である——feature ブランチで作業し、<code>main</code> に直接マージする」と述べたうえで、戦略を <b>Web services / Long-lived release branches / Branch per environment</b> の3類型として提示している。<b>「製品が必要とする以上に複雑な戦略を実装するな」</b>「契約上の義務がない限り長命ブランチを作るな」「フィーチャーフラグがないという理由でブランチを使っていないか」といった記述があり、本資料 §2・§5 の整理とも整合する。GitLab Flow という名前での解説は <code>about.gitlab.com/topics/version-control/what-is-gitlab-flow/</code> に残っており、環境ブランチ・リリースブランチの説明も健在。</p>
+      <p style="font-size:13px;color:var(--muted)"><b>引用時の注意：</b>現行の Branching strategies は Web services の項で「この構成なら <code>git-flow</code> で十分だろう」とも書いており、GitLab Flow の解説と噛み合っていない。<b>公式ドキュメントであっても一貫していない</b>ので、この戦略に言及するときは「GitLab Flow」という名前ではなく、上の変種A／変種Bという構成そのものを指すほうが誤解が少ない。なお同ページには <b>「When to split a project into multiple repositories」</b> という節があり、単一リポジトリと複数リポジトリの判断基準（同じプロダクトか／ビルドプロセスは同じか／コードは同種か）が示されている。§6 の検討材料として使える。</p>
+    </div>
+  </article>
+
+  <!-- ── TBD ── -->
+  <article class="strat" id="tbd">
+    <header>
+      <span class="name">Trunk Based Development</span>
+      <span class="src">Paul Hammant ほか / trunkbaseddevelopment.com</span>
+      <span class="tier core">最重要</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 132" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="52">trunk</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="48" x2="640" y2="48" stroke="#0F1720" stroke-width="5"/>
+        <path class="draw" style="--len:90" d="M140 48 C152 48 154 88 168 88 C182 88 184 48 196 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:90" d="M222 48 C234 48 236 88 250 88 C264 88 266 48 278 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:90" d="M304 48 C316 48 318 88 332 88 C346 88 348 48 360 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:90" d="M386 48 C398 48 400 88 414 88 C428 88 430 48 442 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:90" d="M468 48 C480 48 482 88 496 88 C510 88 512 48 524 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="105" cy="48" r="5.5"/><circle cx="196" cy="48" r="5.5"/><circle cx="278" cy="48" r="5.5"/><circle cx="360" cy="48" r="5.5"/><circle cx="442" cy="48" r="5.5"/><circle cx="524" cy="48" r="5.5"/><circle cx="608" cy="48" r="5.5"/></g>
+          <g fill="#7A8794"><circle cx="168" cy="88" r="3.5"/><circle cx="250" cy="88" r="3.5"/><circle cx="332" cy="88" r="3.5"/><circle cx="414" cy="88" r="3.5"/><circle cx="496" cy="88" r="3.5"/></g>
+          <g fill="none" stroke="#1F5F8B" stroke-width="1.6"><rect x="180" y="22" width="34" height="12" rx="1"/><rect x="426" y="22" width="34" height="12" rx="1"/><rect x="592" y="22" width="34" height="12" rx="1"/></g>
+          <g font-size="8.5" fill="#1F5F8B" text-anchor="middle"><text x="197" y="31.5">v1.2</text><text x="443" y="31.5">v1.3</text><text x="609" y="31.5">v1.4</text></g>
+          <text x="332" y="118" font-size="9" fill="#A32E4E" text-anchor="middle">ブランチ寿命は最長でも 1〜2日</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">太い trunk 1本。ブランチは極めて短命か、そもそも直接コミット。リリースはタグで表現する</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>極短命 〜2日</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>対応させない（フラグで代替）</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>cherry-pick（Upstream First）</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>PR or ペア/モブ</span></span>
+    </div>
+    <div class="content">
+      <div class="key">
+        <span class="lbl">なぜ三大定番より先に押さえるべきなのか</span>
+        <p>DORA（DevOps Research and Assessment）の年次調査および書籍『Accelerate』において、<b>「長命ブランチを持たないこと」「1日1回以上 trunk に統合すること」がソフトウェアデリバリのパフォーマンス（デプロイ頻度・リードタイム・変更失敗率・復旧時間）と統計的に有意に相関する</b>ことが示されている。</p>
+        <p>つまり<b>定量的なエビデンスに裏付けられた唯一の系統</b>。他はすべて「経験に基づく提案」であるのに対し、TBD だけは実証研究の支持がある。ステップ3の提案書で説得材料に使える。<span style="color:var(--muted)">（相関であって因果ではない、という留保はつけたほうが誠実）</span></p>
+      </div>
+      <h4>成立の前提条件 — ここが最大の論点</h4>
+      <p>TBD は「未完成のコードを trunk に入れる」ことを許容するモデルなので、以下がないと成立しない。</p>
+      <ul>
+        <li><b>フィーチャーフラグ</b> — 未完成機能をコードとしては入れつつ実行時に無効化する</li>
+        <li><b>信頼できる自動テスト</b> — trunk が壊れたら全員が止まる</li>
+        <li><b>タスクを小さく割る規律</b> — 1〜2日で統合可能な粒度に分解する能力</li>
+        <li><b>Branch by Abstraction</b> — 大規模リファクタリングを段階的に行う技法</li>
+        <li><b>Expand and Contract</b> — DBスキーマ変更を後方互換を保ちながら多段階で行う技法</li>
+      </ul>
+      <div class="note">
+        <span class="lbl">「うちは TBD 無理です」と言われたときの正しい応答</span>
+        <p><b>「ではフィーチャーフラグを先に入れましょう」</b>であって、「じゃあ GitFlow で」ではない。TBD が要求しているのはブランチの形ではなく、その下にある装置。</p>
+      </div>
+      <div class="two">
+        <div class="good"><h5>効果</h5><ul>
+          <li>コンフリクトが構造的に減る</li>
+          <li>リードタイムが短縮される</li>
+          <li>ブランチ管理の認知コストがほぼゼロ</li>
+        </ul></div>
+        <div class="bad"><h5>弱点</h5><ul>
+          <li>前提条件ゼロの現場にいきなり導入すると事故る</li>
+          <li>フラグの管理コスト（消し忘れが技術的負債になる）</li>
+          <li>レビュー文化が弱いと品質が落ちる</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── OneFlow ── -->
+  <article class="strat" id="oneflow">
+    <header>
+      <span class="name">OneFlow</span>
+      <span class="src">Adam Ruka / 2015「GitFlow considered harmful」→ 2017</span>
+      <span class="tier ext">拡張</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 156" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="52">main</text><text x="72" y="98">release/*</text><text x="72" y="140">feature</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="48" x2="640" y2="48" stroke="#0F1720" stroke-width="3.5"/>
+        <path class="draw" style="--len:150" d="M130 48 C148 48 150 136 168 136 L212 136 C230 136 232 48 250 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:150" d="M420 48 C438 48 440 136 458 136 L500 136 C518 136 520 48 538 48" fill="none" stroke="#7A8794" stroke-width="1.6"/>
+        <path class="draw" style="--len:200" d="M290 48 C308 48 310 94 328 94 L370 94" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <path class="draw" style="--len:100" d="M370 94 C390 94 392 48 410 48" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="105" cy="48" r="5"/><circle cx="250" cy="48" r="5"/><circle cx="290" cy="48" r="5"/><circle cx="410" cy="48" r="5"/><circle cx="538" cy="48" r="5"/><circle cx="612" cy="48" r="5"/></g>
+          <g fill="#7A8794"><circle cx="190" cy="136" r="4"/><circle cx="479" cy="136" r="4"/></g>
+          <g fill="#1F5F8B"><circle cx="345" cy="94" r="4.5"/><circle cx="370" cy="94" r="4.5"/></g>
+          <g fill="none" stroke="#1F5F8B" stroke-width="1.6"><rect x="394" y="24" width="32" height="12" rx="1"/></g>
+          <text x="410" y="33.5" font-size="8.5" fill="#1F5F8B" text-anchor="middle">v2.0</text>
+          <text x="105" y="22" font-size="9" fill="#A32E4E" text-anchor="middle">develop なし</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">GitFlow から develop を削除。永続ブランチは main 1本。release は main にマージバック＋タグ</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>中命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>環境対応なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>双方向マージ（マージバック）</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>PR 前提</span></span>
+    </div>
+    <div class="content">
+      <p><b>GitFlow を批判した本人が提示した代替案</b>という点で資料価値が高い。GitFlow 批判とセットで読むと理解が深まる。</p>
+      <h4>GitFlow との具体的な差分</h4>
+      <ul>
+        <li><code>develop</code> がない → 「develop と main のどちらが真か」問題が消える（原典には <code>develop</code> + <code>master</code> の変種も定義されているが、主モデルは永続1本）</li>
+        <li>feature ブランチの統合方式は<b>3択</b>——① rebase + <code>--ff-only</code>（完全に線形）② <code>--no-ff</code> merge（GitFlow と同じ）③ rebase してから <code>--no-ff</code> merge（概ね線形＋機能単位のまとまりが merge commit で残る）。<b>著者の推奨は①</b>で、どれを選んでもモデル自体は変わらないと明言されている</li>
+        <li>hotfix は <b>タグから</b>切る（main の先端からではない）</li>
+        <li>release ブランチは main にマージバックする（Cactus とはここが逆）</li>
+      </ul>
+      <div class="key">
+        <span class="lbl">位置づけ — 軽量化の梯子</span>
+        <p><b>GitFlow → OneFlow → Release Flow → TBD</b> という段階的軽量化の2段目。いきなり TBD へ跳ぶのが難しい現場に、中間地点として提案しやすい。</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── Release Flow ── -->
+  <article class="strat" id="releaseflow">
+    <header>
+      <span class="name">Release Flow</span>
+      <span class="src">Edward Thomson / Microsoft Azure DevOps / 2018</span>
+      <span class="tier core">有力候補</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 174" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="46">main</text><text x="72" y="100">release/M130</text><text x="72" y="150">release/M131</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="42" x2="640" y2="42" stroke="#0F1720" stroke-width="4"/>
+        <path class="draw" style="--len:70" d="M200 42 C218 42 220 96 236 96" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <line class="draw" style="--len:130" x1="236" y1="96" x2="366" y2="96" stroke="#1F5F8B" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M430 42 C448 42 450 146 466 146" fill="none" stroke="#1F5F8B" stroke-width="1.8"/>
+        <line class="draw" style="--len:150" x1="466" y1="146" x2="616" y2="146" stroke="#1F5F8B" stroke-width="1.8"/>
+        <g class="pop">
+          <path d="M310 48 C318 62 322 80 326 90" fill="none" stroke="#C25A1E" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <path d="M326 92 l-1 -6.4 l5.4 3.4 z" fill="#C25A1E"/>
+          <text x="334" y="74" font-size="8.5" fill="#C25A1E">hotfix を cherry-pick</text>
+          <g fill="#0F1720"><circle cx="105" cy="42" r="5"/><circle cx="200" cy="42" r="5"/><circle cx="310" cy="42" r="5"/><circle cx="430" cy="42" r="5"/><circle cx="530" cy="42" r="5"/><circle cx="614" cy="42" r="5"/></g>
+          <g fill="#1F5F8B"><circle cx="260" cy="96" r="4.5"/><circle cx="326" cy="96" r="4.5"/><circle cx="366" cy="96" r="4.5"/><circle cx="500" cy="146" r="4.5"/><circle cx="616" cy="146" r="4.5"/></g>
+          <text x="200" y="24" font-size="9" fill="#0E7C6B" text-anchor="middle">スプリント境界</text>
+          <text x="430" y="24" font-size="9" fill="#0E7C6B" text-anchor="middle">スプリント境界</text>
+          <text x="480" y="112" font-size="9" fill="#7A8794">← マージバックしない</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">開発は全て main（＝TBD）。スプリント毎に release を切る。hotfix は main に先に入れ、cherry-pick で落とす</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>短命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>対応させない（Rings で代替）</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>cherry-pick（Upstream First）</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>PR 必須</span></span>
+    </div>
+    <div class="content">
+      <p>Microsoft（Azure DevOps チーム）の実運用モデル。<b>大規模かつスプリント単位でリリースする現場の現実解</b>として非常によくできている。数百人が単一リポジトリで作業し、1日200件を超える PR が main にマージされる規模でも回っている。</p>
+      <h4>注目すべき点</h4>
+      <ul>
+        <li><b>「TBD ＋ リリースブランチ」の最も洗練された形。</b>TBD が答えていない「リリースをどう表現するのか」を埋めている</li>
+        <li>リリースブランチが<b>マージバックされない</b>ので、リリース後の履歴汚染がない</li>
+        <li><b>Rings（デプロイリング）</b>という概念で、ブランチではなくデプロイ段階でリスクを制御する（社内 → 一部顧客 → 全体）</li>
+      </ul>
+      <div class="two">
+        <div class="good"><h5>向く場面</h5><ul>
+          <li>リリース日が固定（スプリント単位など）</li>
+          <li>TBD の利点は欲しいが、リリース点を明示したい</li>
+          <li>段階的にデプロイ範囲を広げたい</li>
+        </ul></div>
+        <div class="bad"><h5>弱点</h5><ul>
+          <li>cherry-pick 運用の追跡コスト</li>
+          <li>「どの修正がどのリリースに入っているか」の管理が必要</li>
+          <li>リリースブランチを長期保守すると結局分岐が増える</li>
+        </ul></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── Cactus ── -->
+  <article class="strat" id="cactus">
+    <header>
+      <span class="name">Cactus Model（サボテンモデル）</span>
+      <span class="src">Jussi Judin / 2016</span>
+      <span class="tier deep">深掘り</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 150" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="102">master</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="98" x2="640" y2="98" stroke="#0F1720" stroke-width="7"/>
+        <path class="draw" style="--len:110" d="M180 98 C180 76 172 66 168 44" fill="none" stroke="#7A8794" stroke-width="1.8"/>
+        <path class="draw" style="--len:110" d="M300 98 C300 74 302 62 306 40" fill="none" stroke="#7A8794" stroke-width="1.8"/>
+        <path class="draw" style="--len:110" d="M430 98 C430 78 424 64 420 46" fill="none" stroke="#7A8794" stroke-width="1.8"/>
+        <path class="draw" style="--len:110" d="M550 98 C550 76 554 62 558 38" fill="none" stroke="#7A8794" stroke-width="1.8"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="110" cy="98" r="5.5"/><circle cx="240" cy="98" r="5.5"/><circle cx="365" cy="98" r="5.5"/><circle cx="490" cy="98" r="5.5"/><circle cx="612" cy="98" r="5.5"/></g>
+          <g fill="#7A8794"><circle cx="168" cy="44" r="4"/><circle cx="306" cy="40" r="4"/><circle cx="420" cy="46" r="4"/><circle cx="558" cy="38" r="4"/></g>
+          <text x="168" y="31" font-size="8.5" fill="#7A8794" text-anchor="middle">release/*</text>
+          <text x="330" y="20" font-size="9.5" fill="#A32E4E" text-anchor="middle">生えたブランチは二度と幹に戻らない</text>
+          <text x="330" y="134" font-size="9" fill="#0E7C6B" text-anchor="middle">履歴が完全に線形 → git bisect が確実に効く</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">太い幹（master）から release ブランチが生えるが、二度と戻らない（必要な修正は幹から cherry-pick で運ぶ）。この形状がサボテンに似ていることが名前の由来</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 1本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>極短命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>環境対応なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>cherry-pick のみ</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>統合レビュー前提</span></span>
+    </div>
+    <div class="content">
+      <div class="key">
+        <span class="lbl">最も価値ある論点 — git bisect との関係</span>
+        <p>原典が指摘する重要な観察：非線形な履歴（merge commit だらけ）だと <code>git bisect</code> が難しくなる。理由は<b>2つのブランチが個別には正常でも、マージした結果だけが壊れる</b>ケースがあるから。</p>
+        <p style="font-size:13px;color:var(--ink-2);border-left:2px solid var(--rule);padding-left:14px;margin-top:12px">
+        <b>具体例：</b>開発者Aが内部インターフェースを変更、開発者Bが旧インターフェース定義に基づく新機能を追加。テキスト上はコンフリクトしないので merge は成功するが、統合結果は壊れる。このとき bisect は「両方の親が good なのに merge commit だけ bad」という状態に直面する。</p>
+        <p style="margin-top:12px">履歴が線形であれば、bisect は「どのコミットが壊したか」を一意に指し示せる。</p>
+      </div>
+      <h4>特徴</h4>
+      <ul>
+        <li>開発はすべて <code>master</code> 上（master が clone 後のデフォルトなので、開発ブランチを別途文書化する必要がない、という主張）</li>
+        <li>共有リモートブランチは避け、ローカルブランチで作業して頻繁に rebase</li>
+        <li>必要な修正は cherry-pick で運ぶ</li>
+      </ul>
+      <div class="note">
+        <span class="lbl">この資料での使い道</span>
+        <p>実務でそのまま採用するというより、<b>「線形履歴の価値」「bisect のしやすさ」という評価軸を資料に導入するための材料</b>として使うのがよい。原典自体が Gerrit のような統合レビューシステムを前提としている部分があり、現代の PR 文化とはやや相性が悪い。</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── Three-Flow ── -->
+  <article class="strat" id="threeflow">
+    <header>
+      <span class="name">Three-Flow</span>
+      <span class="src">Rod Hilton / 2017</span>
+      <span class="tier deep">深掘り</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 156" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end"><text x="72" y="46">master</text><text x="72" y="94">candidate</text><text x="72" y="142">release</text></g>
+        <line class="draw" style="--len:580" x1="84" y1="42" x2="640" y2="42" stroke="#0F1720" stroke-width="3.5"/>
+        <line class="draw" style="--len:580" x1="84" y1="90" x2="640" y2="90" stroke="#0F1720" stroke-width="3.5"/>
+        <line class="draw" style="--len:580" x1="84" y1="138" x2="640" y2="138" stroke="#0F1720" stroke-width="3.5"/>
+        <path class="draw" style="--len:70" d="M220 42 C240 42 242 90 260 90" fill="none" stroke="#7A4E9C" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M340 90 C360 90 362 138 380 138" fill="none" stroke="#7A4E9C" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M460 42 C480 42 482 90 500 90" fill="none" stroke="#7A4E9C" stroke-width="1.8"/>
+        <path class="draw" style="--len:70" d="M560 90 C580 90 582 138 600 138" fill="none" stroke="#7A4E9C" stroke-width="1.8"/>
+        <g class="pop">
+          <g fill="#0F1720"><circle cx="120" cy="42" r="5"/><circle cx="220" cy="42" r="5"/><circle cx="340" cy="42" r="5"/><circle cx="460" cy="42" r="5"/><circle cx="600" cy="42" r="5"/>
+          <circle cx="260" cy="90" r="5"/><circle cx="340" cy="90" r="5"/><circle cx="500" cy="90" r="5"/><circle cx="560" cy="90" r="5"/>
+          <circle cx="380" cy="138" r="5"/><circle cx="600" cy="138" r="5"/></g>
+          <text x="330" y="20" font-size="9" fill="#7A4E9C" text-anchor="middle">マージは前方向のみ・逆流なし・cherry-pick は使わない</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">永続ブランチちょうど3本。master → candidate → release と前方向にのみマージする</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 3本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>短命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>対応させない（成熟度で代替）</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>一方向マージ（前方向のみ）</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>PR 前提</span></span>
+    </div>
+    <div class="content">
+      <p>Cactus に近い思想だが、<b>cherry-pick を嫌い、マージで解決する派</b>。cherry-pick は「間違いの修正時の最終手段」と位置づけ、通常運用では使わない。merge commit を残すことで「いつ・何が・誰によって統合されたか」がグラフで追える、という主張。</p>
+      <div class="key">
+        <span class="lbl">注目点 — candidate ブランチ</span>
+        <p>GitHub Flow / TBD が持たない「リリース前検証フェーズ」を、環境ブランチではなく<b>成熟度ブランチ</b>として表現している。GitLab Flow 環境ブランチ型と形は似ているが、意味づけが「環境」ではなく「安定度」である点が違う。</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── gitworkflows ── -->
+  <article class="strat" id="gitworkflows">
+    <header>
+      <span class="name">gitworkflows(7)</span>
+      <span class="src">Git 公式 man page / Git 本体プロジェクトの運用</span>
+      <span class="tier deep">深掘り</span>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 660 180" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+        <g font-size="10" fill="#7A8794" text-anchor="end">
+          <text x="78" y="34">seen</text><text x="78" y="74">next</text><text x="78" y="114">master</text><text x="78" y="154">maint</text>
+        </g>
+        <g font-size="8.5" fill="#A32E4E" text-anchor="start">
+          <text x="596" y="34">不安定</text>
+        </g>
+        <g font-size="8.5" fill="#0E7C6B" text-anchor="start">
+          <text x="596" y="154">最安定</text>
+        </g>
+        <line class="draw" style="--len:490" x1="90" y1="30" x2="580" y2="30" stroke="#0F1720" stroke-width="2"/>
+        <line class="draw" style="--len:490" x1="90" y1="70" x2="580" y2="70" stroke="#0F1720" stroke-width="2.8"/>
+        <line class="draw" style="--len:490" x1="90" y1="110" x2="580" y2="110" stroke="#0F1720" stroke-width="4"/>
+        <line class="draw" style="--len:490" x1="90" y1="150" x2="580" y2="150" stroke="#0F1720" stroke-width="4"/>
+        <g class="pop">
+          <!-- トピックの昇格（不安定 → 安定）。統合ブランチ同士のマージではない -->
+          <path d="M200 36 C212 46 214 56 218 64" fill="none" stroke="#0E7C6B" stroke-width="1.7"/>
+          <path d="M218 66 l-1 -6.4 l5.4 3.4 z" fill="#0E7C6B"/>
+          <path d="M330 76 C342 86 344 96 348 104" fill="none" stroke="#0E7C6B" stroke-width="1.7"/>
+          <path d="M348 106 l-1 -6.4 l5.4 3.4 z" fill="#0E7C6B"/>
+          <text x="226" y="54" font-size="8.5" fill="#0E7C6B">昇格（トピック単位）</text>
+          <!-- 統合ブランチ間のマージ（安定 → 不安定） -->
+          <path d="M252 144 C258 134 260 126 262 118" fill="none" stroke="#1F5F8B" stroke-width="1.7"/>
+          <path d="M262 116 l-2.7 6 l5.4 0 z" fill="#1F5F8B"/>
+          <path d="M286 104 C292 94 294 86 296 80" fill="none" stroke="#1F5F8B" stroke-width="1.7"/>
+          <path d="M296 78 l-2.7 6 l5.4 0 z" fill="#1F5F8B"/>
+          <text x="270" y="141" font-size="8.5" fill="#1F5F8B">マージ upwards</text>
+          <!-- cherry-pick 下方向 -->
+          <path d="M470 116 C482 126 484 136 488 144" fill="none" stroke="#C25A1E" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <path d="M488 146 l-1 -6.4 l5.4 3.4 z" fill="#C25A1E"/>
+          <text x="498" y="132" font-size="8.5" fill="#C25A1E">cherry-pick</text>
+          <g fill="#0F1720">
+            <circle cx="140" cy="30" r="4"/><circle cx="200" cy="30" r="4"/><circle cx="400" cy="30" r="4"/>
+            <circle cx="218" cy="70" r="4.5"/><circle cx="330" cy="70" r="4.5"/><circle cx="470" cy="70" r="4.5"/>
+            <circle cx="348" cy="110" r="5"/><circle cx="470" cy="110" r="5"/><circle cx="550" cy="110" r="5"/>
+            <circle cx="160" cy="150" r="5"/><circle cx="488" cy="150" r="5"/>
+          </g>
+          <text x="335" y="176" font-size="9" fill="#A32E4E" text-anchor="middle">統合ブランチ間のマージは安定→不安定の向きのみ／安定側へ入れるときだけ cherry-pick</text>
+        </g>
+      </svg>
+    </div>
+    <div class="cap">安定度で階層化された4本の統合ブランチ。トピックは seen / next から入り、安定したら master へ「昇格」する。統合ブランチ同士のマージは安定→不安定の向きにのみ流す</div>
+    <div class="axmap">
+      <span class="axchip" style="--c:var(--ax1)"><i>1</i><span>永続 4本</span></span>
+      <span class="axchip" style="--c:var(--ax2)"><i>2</i><span>中命</span></span>
+      <span class="axchip" style="--c:var(--ax3)"><i>3</i><span>環境対応なし</span></span>
+      <span class="axchip" style="--c:var(--ax4)"><i>4</i><span>一方向マージ + cherry-pick</span></span>
+      <span class="axchip" style="--c:var(--ax5)"><i>5</i><span>メンテナ判断</span></span>
+    </div>
+    <div class="content">
+      <p><b>man page が一次資料という珍しい例。</b>Git というプロジェクト自身が Git をどう使っているか。実務適用性はほぼゼロだが、思想として学ぶ価値が非常に高い。</p>
+      <div class="tw">
+        <table>
+          <thead><tr><th class="mono">BRANCH</th><th>意味</th></tr></thead>
+          <tbody>
+            <tr><td class="mono nm">seen</td><td>メンテナが目を通した段階。まだ入る保証なし。<b>使い捨て前提</b></td></tr>
+            <tr><td class="mono nm">next</td><td>master 向けに安定性をテストする場</td></tr>
+            <tr><td class="mono nm">master</td><td>次のリリースに入るもの</td></tr>
+            <tr><td class="mono nm">maint</td><td>最新安定版のメンテナンスリリース向け</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h4>思想上の核心：マージは不安定側へのみ（Rule: Merge upwards）</h4>
+      <p>man page の規則は <code>Merge upwards</code>——<b>修正はそれを必要とする最も古い（＝最も安定した）ブランチに先にコミットし</b>、そこから統合ブランチを不安定側へ順にマージしていく（maint → master → next → seen）。逆に安定度の低い側から高い側へマージすると、不安定なブランチの変更が<b>全部</b>まとめて安定側に入ってしまうため、この向きのマージは行わない。master に当てた修正が maint にも必要だと後から分かったときだけ、例外的に cherry-pick で安定側へ下ろす。</p>
+      <div class="note">
+        <span class="lbl">面白い発想 — 頻度をシグナルとして使う</span>
+        <p>man page は「cherry-pick は数回起きる程度なら心配ないが、頻繁に起きるようなら運用を見直せ」という趣旨のことを書いている。<b>運用の歪みを操作の頻度で検知する</b>という発想。</p>
+      </div>
+      <h4>もう一つの特徴：next を巻き戻して作り直す</h4>
+      <p>リリース後、<code>next</code> は master の先端から作り直してよい（生き残っているトピックだけを再マージする）。一度マージして revert されたトピックの痕跡が残り続けるのを避け、再挑戦にクリーンな出発点を与えるため。<code>seen</code> は使い捨て前提なので告知すら不要。</p>
+      <div class="key">
+        <span class="lbl">系統樹が見えてくる</span>
+        <p>「安定度でブランチを階層化する」「マージは一方向に限る」という骨格は、<b>Three-Flow / GitLab Flow 環境ブランチ型と共通</b>。ただし<b>向きは逆</b>——Three-Flow / GitLab Flow は不安定側から安定側へマージするのに対し、gitworkflows は安定側から不安定側へマージする。さらに Three-Flow は cherry-pick を明確に否定している。同じ「階層化」でも実装が真逆になりうる、という比較材料として使える。</p>
+      </div>
+    </div>
+  </article>
+
+  <!-- ── その他 ── -->
+  <article class="strat" id="others">
+    <header>
+      <span class="name">補足の3つ</span>
+      <span class="src">Forking Workflow / Ship・Show・Ask / Stacked PRs</span>
+      <span class="tier ext">補足</span>
+    </header>
+    <div class="content">
+      <h3 style="margin-top:6px">Forking Workflow</h3>
+      <p>貢献者がリポジトリを fork し、自分の fork で作業して upstream に PR。社内開発ではまず不要（権限管理はブランチ保護で足りる）。<b>1行でよいので比較対象として置いておくと、「なぜ社内では fork しないのか＝信頼境界の話」という説明ができ、資料の網羅性が上がる。</b></p>
+
+      <h3>Ship / Show / Ask <span style="font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:400">— Rouan Wilsenach / martinfowler.com / 2021</span></h3>
+      <p><b>ブランチ構造ではなく「PR を出すかどうか」のルール。軸5（ゲート）を扱う唯一の手法</b>なので、他の戦略と直交して組み合わせられる。</p>
+      <div class="tw">
+        <table>
+          <thead><tr><th class="mono">分類</th><th>意味</th><th>例</th></tr></thead>
+          <tbody>
+            <tr><td class="nm" style="color:var(--ok)">Ship</td><td>PR を作らず直接 main へ</td><td>typo修正、明白なバグ修正、依存の軽微な更新、ドキュメント</td></tr>
+            <tr><td class="nm" style="color:var(--ax1)">Show</td><td>PR を作ってマージするが、レビューを待たない（事後レビュー）</td><td>手法を共有したい実装、新しいパターンの導入</td></tr>
+            <tr><td class="nm" style="color:var(--warn)">Ask</td><td>PR を作り、レビュー承認を待つ</td><td>設計判断が必要、確信がない、議論したい</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>「全 PR に必ずレビュー必須」は一見安全に見えるが、実際にはレビュー待ちによるリードタイム増大とブランチの長命化、レビュアーの疲弊による <b>LGTM 連打の形骸化</b>、些細な変更の滞留を招く。Ship/Show/Ask は「レビューを<b>選択的に</b>行うことでレビューの質を上げる」という発想。</p>
+      <div class="note">
+        <span class="lbl">導入の注意</span>
+        <p>チームの成熟度とテスト自動化に強く依存する。<b>経験の浅いメンバーがいる状況でいきなり Ship を許すと事故る。</b>「Ask のみ」から始めて段階的に緩める設計にすべき。</p>
+      </div>
+
+      <h3>Stacked PRs / Stacked Diffs</h3>
+      <p>大きな変更を1つの巨大 PR にするとレビューが困難で滞留する。かといって完成を待つとブランチが長命化する。解法は<b>依存関係のある小さな PR を積み上げる</b>こと。</p>
+      <p style="font-family:var(--mono);font-size:12.5px;background:rgba(15,23,32,.05);padding:12px 16px;border-radius:3px;overflow-x:auto">main ← PR#1（基盤）← PR#2（#1に依存）← PR#3（#2に依存）</p>
+      <p>各 PR は小さくレビュー可能で、下から順にマージされる。ただし素の Git / GitHub は stacked PR を一級市民として扱わないため、実用にはツール（Graphite, Sapling, git-branchless）がほぼ必須。<b>採用推奨というより「近年の潮流」として扱う。</b></p>
+      <div class="key">
+        <span class="lbl">併せて調べる価値があるもの</span>
+        <p>GitHub の <b>Merge Queue</b>。「マージ直前に main の最新と統合してテストしてから入れる」仕組みで、TBD 系で main を壊さないための現代的な装置。§1の「意味的な衝突」問題への直接的な回答になっている。</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ═══ §4 ═══ -->
+<section id="s4">
+  <div class="sec-head"><span class="sec-num">04</span><h2>比較表</h2></div>
+  <p class="sec-sub">5軸マッピングの一覧。ボタンで絞り込める。自分たちの制約に当てはまる値を押していくと候補が絞れる。表に載せたのは主要10戦略（§3.10 の3つはブランチ構成そのものを定義しないため除外）。</p>
+
+  <div class="filter">
+    <div class="fh">FILTER — 条件で絞り込む（軸5「ゲート」はどの戦略とも自由に組み合わせられるため対象外）</div>
+    <div class="row" style="--c:var(--ax1)"><span class="rl">1 長命ブランチ</span>
+      <button class="fbtn" data-k="a1" data-v="1">1本</button>
+      <button class="fbtn" data-k="a1" data-v="2">2本</button>
+      <button class="fbtn" data-k="a1" data-v="3">3本以上</button>
+    </div>
+    <div class="row" style="--c:var(--ax2)"><span class="rl">2 feature寿命</span>
+      <button class="fbtn" data-k="a2" data-v="s">極短〜短</button>
+      <button class="fbtn" data-k="a2" data-v="m">中〜長</button>
+    </div>
+    <div class="row" style="--c:var(--ax3)"><span class="rl">3 環境対応</span>
+      <button class="fbtn" data-k="a3" data-v="y">あり</button>
+      <button class="fbtn" data-k="a3" data-v="n">なし</button>
+    </div>
+    <div class="row" style="--c:var(--ax4)"><span class="rl">4 伝播方式</span>
+      <button class="fbtn" data-k="a4" data-v="both">双方向マージ</button>
+      <button class="fbtn" data-k="a4" data-v="one">一方向マージ</button>
+      <button class="fbtn" data-k="a4" data-v="cp">cherry-pick</button>
+    </div>
+    <div class="row"><button class="fclear" id="fc">絞り込みを解除</button></div>
+    <div class="fcount" id="fcount">10 件すべて表示中</div>
+  </div>
+
+  <div class="tw">
+    <table id="matrix">
+      <thead><tr>
+        <th>戦略</th>
+        <th class="mono">1 長命</th><th class="mono">2 寿命</th><th class="mono">3 環境</th><th class="mono">4 伝播</th><th class="mono">5 ゲート</th>
+      </tr></thead>
+      <tbody>
+        <tr data-a1="2" data-a2="m" data-a3="n" data-a4="both"><td class="nm">GitFlow</td><td>2本</td><td>中〜長</td><td>なし</td><td>双方向マージ（マージバック）</td><td>規定なし</td></tr>
+        <tr data-a1="1" data-a2="s" data-a3="n" data-a4="one"><td class="nm">GitHub Flow</td><td>1本</td><td>短</td><td>なし</td><td>一方向マージ</td><td>PR必須</td></tr>
+        <tr data-a1="3" data-a2="s" data-a3="y" data-a4="one"><td class="nm">GitLab Flow（環境型）</td><td>3本以上</td><td>短〜中</td><td><b style="color:var(--ax3)">あり</b></td><td>一方向マージ（下流へ）</td><td>MR必須</td></tr>
+        <tr data-a1="1" data-a2="s" data-a3="n" data-a4="cp"><td class="nm">GitLab Flow（release型）</td><td>1本</td><td>短</td><td>なし</td><td>cherry-pick（Upstream First）</td><td>MR必須</td></tr>
+        <tr data-a1="1" data-a2="s" data-a3="n" data-a4="cp"><td class="nm">Trunk Based Development</td><td>1本</td><td>極短</td><td>なし</td><td>cherry-pick（Upstream First）</td><td>PR or ペア</td></tr>
+        <tr data-a1="1" data-a2="m" data-a3="n" data-a4="both"><td class="nm">OneFlow</td><td>1本</td><td>中</td><td>なし</td><td>双方向マージ（マージバック）</td><td>PR前提</td></tr>
+        <tr data-a1="1" data-a2="s" data-a3="n" data-a4="cp"><td class="nm">Release Flow</td><td>1本</td><td>短</td><td>なし（Rings）</td><td>cherry-pick（Upstream First）</td><td>PR必須</td></tr>
+        <tr data-a1="1" data-a2="s" data-a3="n" data-a4="cp"><td class="nm">Cactus</td><td>1本</td><td>極短</td><td>なし</td><td>cherry-pick のみ</td><td>Gerrit前提</td></tr>
+        <tr data-a1="3" data-a2="s" data-a3="n" data-a4="one"><td class="nm">Three-Flow</td><td>3本</td><td>短</td><td>なし（成熟度で代替）</td><td>一方向マージ（前方向のみ）</td><td>PR前提</td></tr>
+        <tr data-a1="3" data-a2="m" data-a3="n" data-a4="cp"><td class="nm">gitworkflows(7)</td><td>4本</td><td>中</td><td>なし</td><td>一方向マージ（安定→不安定）+ cherry-pick</td><td>メンテナ判断</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>適用条件マトリクス</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>条件</th><th>推奨される系統</th></tr></thead>
+      <tbody>
+        <tr><td>複数バージョンの並行保守が必要</td><td>GitFlow / GitLab Flow(release型) / Release Flow</td></tr>
+        <tr><td>Webアプリ、本番は常に1バージョン</td><td>GitHub Flow / TBD / Release Flow</td></tr>
+        <tr><td>リリース日が固定（スプリント単位など）</td><td><b>Release Flow</b> / OneFlow</td></tr>
+        <tr><td>リリース＝マージ即デプロイ</td><td>GitHub Flow / TBD</td></tr>
+        <tr><td>デプロイ承認を人が挟みたい</td><td>GitLab Flow(環境型) / Three-Flow</td></tr>
+        <tr><td>フィーチャーフラグが未整備</td><td>GitHub Flow / OneFlow<b style="color:var(--warn)">（TBDは避ける）</b></td></tr>
+        <tr><td>自動テストが薄い</td><td>GitFlow / OneFlow<b style="color:var(--warn)">（TBDは避ける）</b></td></tr>
+        <tr><td>モバイルアプリ（審査あり）</td><td>GitFlow / OneFlow / Release Flow</td></tr>
+        <tr><td>チームが5人以下</td><td>GitHub Flow / TBD</td></tr>
+        <tr><td>経験の浅いメンバーが多い</td><td>GitHub Flow（ルールが少ない）+ PR必須</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>導入難易度と前提条件 <span style="font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:400">— 検討対象になりやすい6戦略</span></h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>戦略</th><th>ルールの複雑さ</th><th>必要な自動化レベル</th><th>チーム成熟度要求</th></tr></thead>
+      <tbody>
+        <tr><td class="nm">GitHub Flow</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i></i><i></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span></td></tr>
+        <tr><td class="nm">GitFlow</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td></tr>
+        <tr><td class="nm">OneFlow</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td></tr>
+        <tr><td class="nm">GitLab Flow（環境型）</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td></tr>
+        <tr><td class="nm">Release Flow</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></td></tr>
+        <tr><td class="nm">Trunk Based Development</td>
+          <td><span class="bar" style="--c:var(--ax1)"><i class="f"></i><i></i><i></i><i></i><i></i></span></td>
+          <td><span class="bar" style="--c:var(--ax3)"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span></td>
+          <td><span class="bar" style="--c:var(--ax5)"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note">
+    <span class="lbl">見落としやすい点</span>
+    <p>TBD は「ルールが少ない＝簡単」ではない。ルールが少ない代わりに、<b>自動化と規律で担保している</b>。ルールの複雑さと導入難易度は別物であり、この表で唯一「ルール1・自動化5」という形をしているのがその証拠。</p>
+  </div>
+</section>
+
+<!-- ═══ §5 ═══ -->
+<section id="s5">
+  <div class="sec-head"><span class="sec-num">05</span><h2>戦略を成立させる周辺技術</h2></div>
+  <p class="sec-sub">ブランチ戦略単体では機能しない。ステップ3の提案では、以下を「セットで整備するもの」として提示すべき。</p>
+
+  <h3>フィーチャーフラグ（フィーチャートグル）</h3>
+  <p>未完成のコードを本番にデプロイしつつ、実行時に無効化する仕組み。<b>TBD の必須前提</b>であり、GitHub Flow でも「大きな機能を分割して先に出す」ための武器になる（GitHub Flow 自体はフラグなしでも成立する）。Pete Hodgson の分類（martinfowler.com 掲載）が有名。</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>種別</th><th class="mono">寿命</th><th>例</th></tr></thead>
+      <tbody>
+        <tr><td class="nm">Release Toggle</td><td>短（機能完成まで）</td><td>開発中機能の隠蔽</td></tr>
+        <tr><td class="nm">Experiment Toggle</td><td>中</td><td>A/Bテスト</td></tr>
+        <tr><td class="nm">Ops Toggle</td><td>基本は短（Kill Switch のみ長）</td><td>負荷時に重い機能を切る</td></tr>
+        <tr><td class="nm">Permissioning Toggle</td><td>長</td><td>プレミアム機能の出し分け</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note">
+    <span class="lbl">最大の落とし穴</span>
+    <p>Release Toggle の<b>消し忘れ</b>。フラグが増えると条件分岐の組み合わせが爆発し、テスト不能になる。「フラグには有効期限とオーナーを付ける」「削除タスクをチケット化する」といった運用ルールが必須。</p>
+    <p>Laravel なら <code>Laravel Pennant</code>、Next.js なら環境変数 + 外部サービス（LaunchDarkly, Unleash）や自前実装が候補。</p>
+  </div>
+
+  <h3>Branch by Abstraction</h3>
+  <p>大規模な置き換え（ORM の入れ替え、認証基盤の刷新など）を、長命ブランチを作らずに行う技法。</p>
+  <div class="panel">
+    <ol style="margin:0;padding-left:22px;font-size:13.5px;line-height:2">
+      <li>既存実装の前に<b>抽象レイヤーを挿入する</b></li>
+      <li>抽象の裏に新実装を並行して作る（この間、両方が本番に存在）</li>
+      <li>フラグで<b>切り替える</b></li>
+      <li>旧実装と抽象レイヤーを<b>削除する</b></li>
+    </ol>
+  </div>
+  <p>「大きな変更があるから長命ブランチが必要」という主張への標準的な反論。</p>
+
+  <h3>Expand and Contract（Parallel Change）</h3>
+  <p>DBスキーマ変更を後方互換を保ちながら行うパターン。<b>BE/FE 分離構成では特に重要。</b></p>
+  <div class="panel">
+    <ol style="margin:0;padding-left:22px;font-size:13.5px;line-height:2">
+      <li><b style="color:var(--ax3)">Expand</b> — 新カラムを追加する（旧カラムは残す。両方に書き込む）</li>
+      <li><b style="color:var(--ax1)">Migrate</b> — 読み取りを新カラムに切り替える</li>
+      <li><b style="color:var(--ax4)">Contract</b> — 旧カラムを削除する</li>
+    </ol>
+  </div>
+  <p>各ステップが独立してデプロイ可能なので、「マイグレーションとアプリのデプロイ順序」問題が消える。ロールバックも安全になる。</p>
+  <div class="note">
+    <span class="lbl">Laravel での実際</span>
+    <p>マイグレーション運用では <code>down()</code> を書いていても実運用でロールバックしないケースが多い。<b>前進のみで戻れる設計</b>にしておくほうが現実的。</p>
+  </div>
+
+  <h3>バージョニング / Conventional Commits / ブランチ保護</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>要素</th><th>決めること・ツール</th></tr></thead>
+      <tbody>
+        <tr><td class="nm">バージョニング</td><td>SemVer（<code>MAJOR.MINOR.PATCH</code>）か CalVer（<code>2026.08.0</code>）か。Webサービスなら CalVer も合理的な選択肢</td></tr>
+        <tr><td class="nm">Conventional Commits</td><td><code>feat:</code> <code>fix:</code> <code>chore:</code> でバージョン決定とCHANGELOG生成を自動化。<code>semantic-release</code> / <code>release-please</code> / <code>changesets</code>。ただし <b>commitlint + husky / lefthook で強制しないと形骸化する</b></td></tr>
+        <tr><td class="nm">ブランチ保護</td><td>main への直接push禁止 / 必要な承認数 / CI必須（required status checks）/ 最新mainとの統合を必須 / Merge Queue</td></tr>
+        <tr><td class="nm">マージ方式</td><td><b>必ず明文化すべき論点。</b>Squash は履歴が読みやすいがブランチ内のコミット粒度が失われる。Rebase は線形だが、共有ブランチをローカルで rebase する運用では force push が要る（GitHub の Rebase and merge ボタンなら不要）。Merge commit は情報量が多いが履歴が複雑。GitFlow は merge commit 前提、TBD 系は squash が多い</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="key">
+    <span class="lbl">最重要</span>
+    <p>戦略を<b>「文書」ではなく「仕組み」で担保する</b>。ブランチ保護ルール・CI・PRテンプレートで機械的に強制されないルールは、必ず守られなくなる。</p>
+  </div>
+</section>
+
+<!-- ═══ §6 ═══ -->
+<section id="s6">
+  <div class="sec-head"><span class="sec-num">06</span><h2>マルチリポジトリの論点</h2></div>
+  <p class="sec-sub">今回のプロジェクトで最大の論点。§3の戦略はすべて「単一リポジトリ」前提で語られており、BE / FE 2リポジトリの同期問題には答えていない。ここは自分たちで設計するしかない。</p>
+
+  <h3>発生する4つの問題</h3>
+  <div class="prob-grid">
+    <div class="prob" style="--c:var(--warn)">
+      <span class="tag">PROBLEM A</span>
+      <strong>リリースの同期</strong>
+      <p>FE の新画面が BE の新 API に依存している場合、デプロイ順序を誤ると本番が壊れる。<br><br>
+      <span style="font-family:var(--mono);font-size:11.5px;line-height:2">
+      BE 先 → 新APIは存在するが誰も使わない　<b style="color:var(--ok)">安全</b><br>
+      FE 先 → 存在しないAPIを叩く　<b style="color:var(--warn)">壊れる</b></span><br>
+      <span style="font-size:12px;color:var(--muted)">※ BE 先行が安全なのは、その変更が<b>後方互換な追加</b>である場合のみ。カラム削除や既存レスポンスの変更を含むなら順序に関係なく壊れる。</span></p>
+    </div>
+    <div class="prob" style="--c:var(--warn)">
+      <span class="tag">PROBLEM B</span>
+      <strong>ブランチ名の暗黙の前提</strong>
+      <p><code>feature/user-profile</code> が BE と FE の両方にあるとき、それらが対応していることを保証する仕組みは Git には<b>ない</b>。人間の運用でしか担保できない。</p>
+    </div>
+    <div class="prob" style="--c:var(--warn)">
+      <span class="tag">PROBLEM C</span>
+      <strong>環境ブランチの組み合わせ爆発</strong>
+      <p>BE と FE の両方に staging ブランチを置くと、「BE の staging と FE の staging がそれぞれ何を含むか」の組み合わせを人間が追う必要が出る。<b>マルチリポで環境ブランチ型は破綻しやすい。</b></p>
+    </div>
+    <div class="prob" style="--c:var(--warn)">
+      <span class="tag">PROBLEM D</span>
+      <strong>リビジョン対応が追えない</strong>
+      <p>「本番で動いているのは BE のどのコミットと FE のどのコミットか」が即答できない。障害調査時に致命的。</p>
+    </div>
+  </div>
+
+  <h3>対処パターン</h3>
+
+  <h4>パターン1 — リリーストレイン（Release Train）</h4>
+  <p>決まった周期（週次など）で BE / FE 双方から同時にリリースブランチを切り、<b>同じバージョン番号を振る</b>。</p>
+  <div class="panel" style="font-family:var(--mono);font-size:12.5px;line-height:2">
+    BE: <b style="color:var(--ax1)">release/2026.08.1</b><br>
+    FE: <b style="color:var(--ax1)">release/2026.08.1</b> &nbsp;← バージョン番号を揃える
+  </div>
+  <div class="two">
+    <div class="good"><h5>利点</h5><ul><li>対応関係が一目瞭然</li><li>障害調査が容易</li><li>Release Flow をそのままマルチリポに拡張した形</li></ul></div>
+    <div class="bad"><h5>欠点</h5><ul><li>片方だけの緊急修正でも両方のバージョンが上がる（または番号がずれる）</li></ul></div>
+  </div>
+  <div class="key"><span class="lbl">現時点の見立て</span><p>今回の構成では<b>第一候補になりうる</b>。</p></div>
+
+  <h4>パターン2 — API 契約のバージョニング</h4>
+  <p>BE の API を <code>/api/v1/</code> <code>/api/v2/</code> のようにバージョニングし、FE は依存するバージョンを明示する。BE と FE のリリースサイクルを完全に独立させられる反面、旧バージョンの保守コストがかかり、実際には「v2 を作ったが v1 が消えない」になりがち。</p>
+  <div class="note">
+    <span class="lbl">現実的な折衷案</span>
+    <p>URLバージョニングまではせず、<b>「BE の変更は常に後方互換を保つ（破壊的変更をしない）」を規約とする</b>。破壊的変更が必要な場合のみ Expand and Contract で多段階に行う。</p>
+  </div>
+
+  <h4>パターン3 — 契約テスト / 型の自動生成</h4>
+  <p>OpenAPI スキーマを Single Source of Truth として双方で共有する。Laravel なら <code>scribe</code> や <code>l5-swagger</code> で OpenAPI を生成し、Next.js 側で <code>openapi-typescript</code> から型を生成する構成が現実的。</p>
+  <div class="key">
+    <span class="lbl">なぜこれがブランチ戦略の話なのか</span>
+    <p>型の生成を CI に組み込むと、<b>破壊的変更が FE のビルド時に検出できる</b>ようになる。つまりこれは「ブランチ戦略の自由度を上げる装置」。破壊的変更が自動検出できれば、リリース同期の縛りを緩められる。</p>
+  </div>
+
+  <h4>パターン4 — モノレポ化</h4>
+  <p>そもそもリポジトリを1つにする（Turborepo / Nx）。アトミックなコミットで BE/FE を同時に変更でき、同期問題が消える。ただし移行コストが大きく、CI の設計が複雑になり、PHP + TypeScript のようにランタイムが違う場合ツーリングが噛み合いにくい。<b>今回のスコープでは提案しにくいが、「検討したが今回は見送る」と資料に書いておくと選択の網羅性が示せる。</b></p>
+
+  <h3>最低限決めるべきこと</h3>
+  <p>マルチリポ構成では、ブランチ戦略とは<b>別に</b>以下を明文化する必要がある。</p>
+  <div class="tw">
+    <table>
+      <thead><tr><th>項目</th><th>決めること</th></tr></thead>
+      <tbody>
+        <tr><td class="nm">デプロイ順序</td><td>BE 先行を原則とするか</td></tr>
+        <tr><td class="nm">後方互換ポリシー</td><td>BE の破壊的変更を許すか。許すならどう告知するか</td></tr>
+        <tr><td class="nm">バージョン対応</td><td>タグ番号を揃えるか、対応表を持つか</td></tr>
+        <tr><td class="nm">緊急時</td><td>片方だけの hotfix を許すか</td></tr>
+        <tr><td class="nm">ブランチ命名</td><td>同一機能のブランチ名を揃える規約を作るか</td></tr>
+        <tr><td class="nm">課題管理との紐付け</td><td>チケット番号をブランチ名に含めるか</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ═══ §7 ═══ -->
+<section id="s7">
+  <div class="sec-head"><span class="sec-num">07</span><h2>現状把握チェックリスト</h2></div>
+  <p class="sec-sub">ステップ2で聞き取る項目。そのままヒアリングシートとして使える粒度にしてある。チェックは画面上のみで保存はされない。</p>
+
+  <div class="ck">
+    <div class="h"><b>現状のブランチ構成</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>現在存在する長命ブランチは何か（BE / FE それぞれ）</span></label></li>
+      <li><label><input type="checkbox"><span>デフォルトブランチは何か</span></label></li>
+      <li><label><input type="checkbox"><span>長期間マージされていないブランチはいくつあるか（<code>git branch -a --no-merged</code> / <code>git branch -a --sort=-committerdate</code>）</span></label></li>
+      <li><label><input type="checkbox"><span>ブランチ命名に規約はあるか。実態はどうか</span></label></li>
+      <li><label><input type="checkbox"><span>削除されずに残っているブランチはどれくらいあるか</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck">
+    <div class="h"><b>リリースとデプロイ</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>リリース頻度は？（日次 / 週次 / 隔週 / 不定期）</span></label></li>
+      <li><label><input type="checkbox"><span>本番デプロイのトリガーは何か（手動 / マージ / タグ / パイプライン）</span></label></li>
+      <li><label><input type="checkbox"><span>環境はいくつあるか（local / dev / staging / production）</span></label></li>
+      <li><label><input type="checkbox"><span>各環境にはどのブランチ・どのコミットがデプロイされるか</span></label></li>
+      <li><label><input type="checkbox"><span>タグは打たれているか。命名規則は</span></label></li>
+      <li><label><input type="checkbox"><span>ロールバック手順は確立しているか</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck">
+    <div class="h"><b>品質ゲート</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>PR は必須か。実態としてどれくらい使われているか</span></label></li>
+      <li><label><input type="checkbox"><span>レビューは何人必要か</span></label></li>
+      <li><label><input type="checkbox"><span>CI はあるか。何を実行しているか（Lint / 型チェック / テスト / ビルド）</span></label></li>
+      <li><label><input type="checkbox"><span>テストカバレッジはどれくらいか</span></label></li>
+      <li><label><input type="checkbox"><span>ブランチ保護設定は有効か</span></label></li>
+      <li><label><input type="checkbox"><span>マージ方式（Squash / Rebase / Merge commit）は統一されているか</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck">
+    <div class="h"><b>緊急対応の実績</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>直近で hotfix はあったか。そのとき何をしたか</span></label></li>
+      <li><label><input type="checkbox"><span>「本番だけ直して開発ブランチに戻し忘れた」事故はあったか</span></label></li>
+      <li><label><input type="checkbox"><span>リグレッションの発生頻度は</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck">
+    <div class="h"><b>チームとプロセス</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>開発者は何人か。Git 習熟度はどの程度か</span></label></li>
+      <li><label><input type="checkbox"><span>BE と FE を同じ人が触るか、分業か</span></label></li>
+      <li><label><input type="checkbox"><span>課題管理ツールは何か。ブランチ / PR と紐付いているか</span></label></li>
+      <li><label><input type="checkbox"><span>QA 担当者はいるか。検証はどのタイミングで行うか</span></label></li>
+      <li><label><input type="checkbox"><span>リリース判断は誰が行うか</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck">
+    <div class="h"><b>技術的前提</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>フィーチャーフラグの仕組みはあるか</span></label></li>
+      <li><label><input type="checkbox"><span>DB マイグレーションの運用はどうなっているか</span></label></li>
+      <li><label><input type="checkbox"><span>API のバージョニングはしているか</span></label></li>
+      <li><label><input type="checkbox"><span>BE / FE の型・スキーマ共有の仕組みはあるか</span></label></li>
+    </ul>
+  </div>
+
+  <div class="ck" style="border:2px solid var(--ax1)">
+    <div class="h" style="background:rgba(31,95,139,.07)"><b style="color:var(--ax1)">痛みの特定 — 最重要</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>今のやり方で実際に起きた事故を3つ挙げられるか</span></label></li>
+      <li><label><input type="checkbox"><span>コンフリクト解消にどれくらい時間を使っているか</span></label></li>
+      <li><label><input type="checkbox"><span>「マージし忘れ」「デプロイし忘れ」の実例はあるか</span></label></li>
+      <li><label><input type="checkbox"><span>リリース作業に何時間かかっているか</span></label></li>
+      <li><label><input type="checkbox"><span>新規参画者が Git 運用を理解するのにどれくらいかかったか</span></label></li>
+    </ul>
+  </div>
+  <div class="key">
+    <span class="lbl">なぜ痛みの特定が最重要なのか</span>
+    <p>戦略を変える理由は「今の運用が理想と違うから」ではなく<b>「実際に困っているから」</b>でなければ通らない。ここで集めた具体的な痛みを、ステップ3の提案書で<b>「この変更でこの痛みが消える」</b>という形で1対1対応させると、提案が通りやすい。</p>
+  </div>
+</section>
+
+<!-- ═══ §8 ═══ -->
+<section id="s8">
+  <div class="sec-head"><span class="sec-num">08</span><h2>アンチパターン集</h2></div>
+  <p class="sec-sub">資料に載せると説得力が上がり、現状分析のチェック項目としても使える。</p>
+  <div class="ap">
+    <div class="apc"><strong>長命フィーチャーブランチ</strong><p class="r">マージ時に大量のコンフリクト。統合してみたら動かない</p><p class="fix">ブランチ寿命の上限をルール化（例：3日）。タスクを小さく割る</p></div>
+    <div class="apc"><strong>develop と main の乖離</strong><p class="r">どちらが真か分からない。リリース時に想定外の変更が入る</p><p class="fix">永続ブランチを1本にする（OneFlow / TBD）</p></div>
+    <div class="apc"><strong>リリースブランチへの直接修正</strong><p class="r">次のリリースでバグが再発する</p><p class="fix">Upstream First を徹底。ブランチ保護で直 push を禁止</p></div>
+    <div class="apc"><strong>環境ブランチの drift</strong><p class="r">「production ブランチにしかないコード」が生まれる</p><p class="fix">環境ブランチをやめる、または一方向マージを機械的に強制</p></div>
+    <div class="apc"><strong>ゾンビブランチの放置</strong><p class="r">どれが生きているか分からない。誤って古いブランチから分岐する</p><p class="fix">マージ後の自動削除設定。定期的な棚卸し</p></div>
+    <div class="apc"><strong>巨大PR</strong><p class="r">レビューが形骸化。LGTM 連打</p><p class="fix">PR のサイズ上限を目安として設定。Stacked PR の検討</p></div>
+    <div class="apc"><strong>フラグの消し忘れ</strong><p class="r">条件分岐が爆発。テスト不能に</p><p class="fix">フラグに期限とオーナーを設定。削除をチケット化</p></div>
+    <div class="apc"><strong>戦略が文書にしか存在しない</strong><p class="r">誰も守らない</p><p class="fix">ブランチ保護ルール、CI、テンプレートで機械的に強制する</p></div>
+    <div class="apc"><strong>マージ方式が人によって違う</strong><p class="r">履歴が読めない</p><p class="fix">リポジトリ設定でマージ方式を固定</p></div>
+    <div class="apc"><strong>ツールに合わせて戦略を決める</strong><p class="r">現場の実態と乖離</p><p class="fix">痛みから逆算する</p></div>
+    <div class="apc"><strong>一気に理想形へ移行</strong><p class="r">混乱と反発。結局元に戻る</p><p class="fix">段階移行。まず1つの痛みを解消する</p></div>
+  </div>
+</section>
+
+<!-- ═══ §9 ═══ -->
+<section id="s9">
+  <div class="sec-head"><span class="sec-num">09</span><h2>参考文献</h2></div>
+  <p class="sec-sub">一次資料を優先。まとめ記事より原典に当たったほうが、資料の説得力が上がる。</p>
+
+  <h3>一次資料（原典）</h3>
+  <div class="refs">
+    <a class="ref" href="https://nvie.com/posts/a-successful-git-branching-model/" target="_blank" rel="noopener"><span><span class="t">A successful Git branching model（GitFlow）</span><span class="a">Vincent Driessen / 2010 / nvie.com</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="http://scottchacon.com/2011/08/31/github-flow.html" target="_blank" rel="noopener"><span><span class="t">GitHub Flow（原典）</span><span class="a">Scott Chacon / 2011</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://docs.github.com/en/get-started/using-github/github-flow" target="_blank" rel="noopener"><span><span class="t">GitHub flow（公式ドキュメント版）</span><span class="a">GitHub Docs</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://docs.gitlab.com/user/project/repository/branches/strategies/" target="_blank" rel="noopener"><span><span class="t">Branching strategies（GitLab 公式ドキュメントの現行版）</span><span class="a">GitLab Docs / 旧「GitLab Flow」ページは削除済み。§6 のマルチリポ判断基準もここにある</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://about.gitlab.com/topics/version-control/what-is-gitlab-flow/" target="_blank" rel="noopener"><span><span class="t">What is GitLab Flow?</span><span class="a">GitLab / 「GitLab Flow」の名前で解説が残っているのはこちら</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://git-scm.com/docs/gitworkflows" target="_blank" rel="noopener"><span><span class="t">gitworkflows(7)</span><span class="a">Git 公式 / man page が一次資料という珍しい例</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://trunkbaseddevelopment.com/" target="_blank" rel="noopener"><span><span class="t">Trunk Based Development</span><span class="a">Paul Hammant ほか</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://devblogs.microsoft.com/devops/release-flow-how-we-do-branching-on-the-vsts-team/" target="_blank" rel="noopener"><span><span class="t">Release Flow: How We Do Branching on the VSTS Team</span><span class="a">Edward Thomson / Microsoft / 2018</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://learn.microsoft.com/en-us/devops/develop/how-microsoft-develops-devops" target="_blank" rel="noopener"><span><span class="t">How Microsoft develops with DevOps</span><span class="a">Microsoft Learn</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://learn.microsoft.com/en-us/azure/devops/repos/git/git-branching-guidance" target="_blank" rel="noopener"><span><span class="t">Git branching guidance</span><span class="a">Microsoft Learn / Azure Repos</span></span><span class="go">開く ↗</span></a>
+  </div>
+
+  <h3>批判・代替案</h3>
+  <div class="refs">
+    <a class="ref" href="https://www.endoflineblog.com/gitflow-considered-harmful" target="_blank" rel="noopener"><span><span class="t">GitFlow considered harmful</span><span class="a">Adam Ruka / 2015</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow" target="_blank" rel="noopener"><span><span class="t">OneFlow – a Git branching model and workflow</span><span class="a">Adam Ruka / 2017</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://barro.github.io/2016/02/a-succesful-git-branching-model-considered-harmful/" target="_blank" rel="noopener"><span><span class="t">A successful Git branching model considered harmful（Cactus）</span><span class="a">Jussi Judin / 2016</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://www.rodhilton.com/2017/04/09/a-different-branching-strategy/" target="_blank" rel="noopener"><span><span class="t">A Branching Strategy Simpler than GitFlow: Three-Flow</span><span class="a">Rod Hilton / 2017</span></span><span class="go">開く ↗</span></a>
+  </div>
+
+  <h3>周辺技術・原則</h3>
+  <div class="refs">
+    <a class="ref" href="https://martinfowler.com/articles/branching-patterns.html" target="_blank" rel="noopener"><span><span class="t">Patterns for Managing Source Code Branches　★必読</span><span class="a">Martin Fowler / 2020 / この資料の第2章の理論的支柱</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://martinfowler.com/articles/feature-toggles.html" target="_blank" rel="noopener"><span><span class="t">Feature Toggles (aka Feature Flags)</span><span class="a">Pete Hodgson / martinfowler.com</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://martinfowler.com/bliki/BranchByAbstraction.html" target="_blank" rel="noopener"><span><span class="t">Branch By Abstraction</span><span class="a">Martin Fowler / martinfowler.com（提唱は Paul Hammant）</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://martinfowler.com/bliki/ParallelChange.html" target="_blank" rel="noopener"><span><span class="t">Parallel Change（Expand and Contract）</span><span class="a">Danilo Sato / martinfowler.com</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://martinfowler.com/articles/ship-show-ask.html" target="_blank" rel="noopener"><span><span class="t">Ship / Show / Ask</span><span class="a">Rouan Wilsenach / 2021</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://www.conventionalcommits.org/" target="_blank" rel="noopener"><span><span class="t">Conventional Commits</span><span class="a">仕様</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://semver.org/" target="_blank" rel="noopener"><span><span class="t">Semantic Versioning</span><span class="a">仕様</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://dora.dev/" target="_blank" rel="noopener"><span><span class="t">DORA / State of DevOps Report</span><span class="a">TBD のエビデンス元。書籍『Accelerate』と併せて</span></span><span class="go">開く ↗</span></a>
+    <a class="ref" href="https://gitworkflows.cs.manchester.ac.uk/workflow-catalogue/" target="_blank" rel="noopener"><span><span class="t">Git Workflows Warehouse（戦略カタログ）</span><span class="a">University of Manchester</span></span><span class="go">開く ↗</span></a>
+  </div>
+
+  <div class="key">
+    <span class="lbl">1つだけ読むなら</span>
+    <p>Martin Fowler の <b>Patterns for Managing Source Code Branches</b>。個別の戦略名ではなく「パターンの集合」として整理しており、この資料の §2（5つの設計軸）の考え方に最も近い。ステップ3で自前の戦略を組む際の理論的支柱になる。</p>
+  </div>
+</section>
+
+<!-- ═══ §10 ═══ -->
+<section id="s10">
+  <div class="sec-head"><span class="sec-num">10</span><h2>ステップ3への引き継ぎメモ</h2></div>
+  <p class="sec-sub">この資料を書いた時点での暫定的な見立て。ステップ2の結果次第で変わる前提。</p>
+
+  <div class="hand">
+    <div class="t">有力候補 — 現時点の仮説</div>
+    <div style="display:grid;gap:14px">
+      <div style="display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start">
+        <span style="font-family:var(--mono);font-size:18px;font-weight:700;color:var(--ax1)">1</span>
+        <div><b style="font-family:var(--mincho);font-size:16px">GitHub Flow ベース + リリースブランチ</b>
+        <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">（＝実質 Release Flow の簡易版）</span>
+        <p style="font-size:13.3px;color:var(--ink-2);margin:5px 0 0">学習コストが低く、現状が「ざっくり運用」なら移行の段差が小さい。リリースブランチで BE/FE の同期点を作れる。</p></div>
+      </div>
+      <div style="display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start">
+        <span style="font-family:var(--mono);font-size:18px;font-weight:700;color:var(--ax1)">2</span>
+        <div><b style="font-family:var(--mincho);font-size:16px">GitLab Flow 環境ブランチ型</b>
+        <p style="font-size:13.3px;color:var(--ink-2);margin:5px 0 0">デプロイ承認を人が挟む文化なら適合。ただし<b style="color:var(--warn)">マルチリポでは drift のリスクが高い</b>ので要注意。</p></div>
+      </div>
+      <div style="display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start">
+        <span style="font-family:var(--mono);font-size:18px;font-weight:700;color:var(--ax1)">3</span>
+        <div><b style="font-family:var(--mincho);font-size:16px">OneFlow</b>
+        <p style="font-size:13.3px;color:var(--ink-2);margin:5px 0 0">既に GitFlow 的な運用が根付いていて、develop の削除だけで改善するなら。</p></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>ステップ2の結果次第で分岐する判断ポイント</h3>
+  <div class="tw">
+    <table>
+      <thead><tr><th>確認事項</th><th>Yes の場合</th><th>No の場合</th></tr></thead>
+      <tbody>
+        <tr><td class="nm">CI / 自動テストが整備済みか</td><td>TBD 系を検討可</td><td>まず PR + CI の整備から</td></tr>
+        <tr><td class="nm">リリース日が固定されているか</td><td>リリースブランチ型</td><td>マージ即デプロイ型</td></tr>
+        <tr><td class="nm">デプロイに人的承認が必要か</td><td>環境ブランチ or リリースブランチ</td><td>GitHub Flow</td></tr>
+        <tr><td class="nm">複数バージョンの保守が必要か</td><td>GitFlow / Release Flow</td><td>1本トランク系</td></tr>
+        <tr><td class="nm">フィーチャーフラグがあるか</td><td>TBD 可</td><td>短命ブランチ + PR</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>提案書に必ず入れるべき要素</h3>
+  <div class="ck">
+    <div class="h"><b>ステップ3の成果物チェック</b><span class="cnt"></span></div>
+    <ul>
+      <li><label><input type="checkbox"><span>現状の痛み（ステップ2で収集）と、提案する変更の<b>1対1対応</b></span></label></li>
+      <li><label><input type="checkbox"><span>移行の<b>段階</b>（一気に変えない。第1段階 / 第2段階を分ける）</span></label></li>
+      <li><label><input type="checkbox"><span>ブランチ保護設定など、<b>機械的に強制する仕組み</b>の具体案</span></label></li>
+      <li><label><input type="checkbox"><span>BE / FE のリリース同期ルール</span></label></li>
+      <li><label><input type="checkbox"><span>図（ブランチ図は必須。文章だけだと伝わらない）</span></label></li>
+      <li><label><input type="checkbox"><span>「やらないこと」の明示（例：モノレポ化は今回スコープ外）</span></label></li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  ブランチ戦略 調査資料 — STEP 1 / 3　｜　次は STEP 2「現状のプロジェクトのブランチ管理を確認する」　｜　§7 のチェックリストをそのままヒアリングシートに<br>
+  rev.2 — 一次資料（nvie / scottchacon.com / gitworkflows(7) / endoflineblog / devblogs.microsoft.com / martinfowler.com）と照合のうえ修正
+</footer>
+
+</main>
+</div>
+
+<script>
+(function(){
+  // ── 目次のスクロール追従 ───────────────
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.rail a'));
+  var targets = links.map(function(a){ return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+
+  function sync(){
+    var best = null, bestTop = -Infinity;
+    targets.forEach(function(t){
+      var top = t.getBoundingClientRect().top - 90;
+      if (top <= 0 && top > bestTop){ bestTop = top; best = t; }
+    });
+    links.forEach(function(a){
+      a.classList.toggle('on', best && a.getAttribute('href') === '#' + best.id);
+    });
+  }
+  window.addEventListener('scroll', sync, {passive:true});
+  sync();
+
+  // ── モバイル目次 ───────────────
+  var mb = document.getElementById('mb'), rail = document.getElementById('rail');
+  mb.addEventListener('click', function(){ rail.classList.toggle('open'); });
+  rail.addEventListener('click', function(e){ if (e.target.closest('a')) rail.classList.remove('open'); });
+
+  // ── ブランチ図の描画アニメーション ───────────────
+  var diagrams = document.querySelectorAll('.diagram');
+  if ('IntersectionObserver' in window){
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting){ en.target.classList.add('seen'); io.unobserve(en.target); }
+      });
+    }, {threshold:0.15});
+    diagrams.forEach(function(d){ io.observe(d); });
+  } else {
+    diagrams.forEach(function(d){ d.classList.add('seen'); });
+  }
+
+  // ── 比較表フィルタ ───────────────
+  var state = {};
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#matrix tbody tr'));
+  var countEl = document.getElementById('fcount');
+
+  function applyFilter(){
+    var shown = 0;
+    rows.forEach(function(r){
+      var ok = Object.keys(state).every(function(k){
+        return !state[k] || r.dataset[k] === state[k];
+      });
+      r.classList.toggle('hide', !ok);
+      if (ok) shown++;
+    });
+    var active = Object.keys(state).filter(function(k){ return state[k]; }).length;
+    countEl.textContent = active === 0
+      ? rows.length + ' 件すべて表示中'
+      : shown + ' / ' + rows.length + ' 件が該当（' + active + ' 条件）';
+  }
+
+  document.querySelectorAll('.fbtn').forEach(function(b){
+    b.addEventListener('click', function(){
+      var k = b.dataset.k, v = b.dataset.v;
+      if (state[k] === v){
+        state[k] = null; b.classList.remove('on');
+      } else {
+        document.querySelectorAll('.fbtn[data-k="'+k+'"]').forEach(function(o){ o.classList.remove('on'); });
+        state[k] = v; b.classList.add('on');
+      }
+      applyFilter();
+    });
+  });
+  document.getElementById('fc').addEventListener('click', function(){
+    state = {};
+    document.querySelectorAll('.fbtn').forEach(function(b){ b.classList.remove('on'); });
+    applyFilter();
+  });
+
+  // ── チェックリストの進捗 ───────────────
+  document.querySelectorAll('.ck').forEach(function(ck){
+    var boxes = ck.querySelectorAll('input[type=checkbox]');
+    var cnt = ck.querySelector('.cnt');
+    function upd(){
+      var done = ck.querySelectorAll('input:checked').length;
+      cnt.textContent = done + ' / ' + boxes.length;
+      cnt.style.color = (done === boxes.length) ? 'var(--ok)' : 'var(--muted)';
+    }
+    boxes.forEach(function(b){ b.addEventListener('change', upd); });
+    upd();
+  });
+})();
+</script>
+</body>
+</html>
